@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -30,7 +31,15 @@ struct Tree {
   Point p;
   float h;
 };
+struct Rules {
+  std::array<int, 4> axes{1, 2, 3, 4};
+  float walk = 3.8f, run = 6.6f, turn = 1.95f, look = 1.45f, day = 120,
+        fog = 53;
+  int weather = 0;
+  float heatRate = NAN;
+};
 struct Game {
+  Rules rules;
   struct Pickup {
     Point location;
     float age;
@@ -190,16 +199,18 @@ struct Game {
                                  [](auto &p) { return p.age >= .72f; }),
                   pickups.end());
     time += dt;
-    solarTime = fmodf(solarTime + dt, cycleSeconds);
-    yaw += turn * dt * 1.95f;
-    pitch = std::clamp(pitch - look * dt * 1.45f, -1.2f, 1.1f);
-    float speed =
-        dt * (run ? 6.6f : 3.8f) / std::max(1.f, hypotf(forward, strafe));
+    solarTime = fmodf(solarTime + dt * cycleSeconds / rules.day, cycleSeconds);
+    yaw += turn * dt * rules.turn;
+    pitch = std::clamp(pitch - look * dt * rules.look, -1.2f, 1.1f);
+    float speed = dt * (run ? rules.run : rules.walk) /
+                  std::max(1.f, hypotf(forward, strafe));
     move({speed * (forward * sinf(yaw) + strafe * cosf(yaw)),
           speed * (forward * cosf(yaw) - strafe * sinf(yaw))});
     fuel = std::max(0.f, fuel - dt);
     if (heat < 80 || bob > 0 || wood || fuel > 0) {
-      heat = std::min(100.f, heat + dt * (warming() ? 8.f : -.65f));
+      float rate = std::isfinite(rules.heatRate) ? rules.heatRate
+                                                 : (warming() ? 8.f : -.65f);
+      heat = std::min(100.f, heat + dt * rate);
       if (heat <= 0) {
         float currentTime = solarTime;
         *this = Game{};

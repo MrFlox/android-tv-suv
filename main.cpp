@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "live.h"
 #include "render.h"
 #include "stick.h"
 #include <android_native_app_glue.h>
@@ -47,6 +48,7 @@ static bool isProController(JavaVM *vm, int id) {
 }
 struct App {
   Game g;
+  LiveScript live;
   Renderer r;
   Wildlife wildlife;
   Weather weather;
@@ -109,7 +111,7 @@ static int32_t input(android_app *app, AInputEvent *e) {
     a.pro = isProController(app->activity->vm, a.padId);
     k = {};
     a.settings = std::string(app->activity->internalDataPath) +
-                 (a.pro ? "/pro-camera.txt" : "/camera.txt");
+                 (a.pro ? "/pro-camera-v2.txt" : "/camera.txt");
     a.camera = {};
     a.loadMapping();
   }
@@ -120,22 +122,28 @@ static int32_t input(android_app *app, AInputEvent *e) {
       return 1;
     }
     auto axis = [&](int n) { return AMotionEvent_getAxisValue(e, n, 0); };
+    CameraInput::Axes raw{
+        axis(AMOTION_EVENT_AXIS_X), axis(AMOTION_EVENT_AXIS_Y),
+        axis(AMOTION_EVENT_AXIS_RX), axis(AMOTION_EVENT_AXIS_RY)};
+    auto mapped = [&](int i) {
+      return a.pro ? CameraInput::read(raw, a.g.rules.axes[i]) : raw[i];
+    };
     if (a.paused) {
       float y = axis(AMOTION_EVENT_AXIS_HAT_Y);
       if (!y)
-        y = axis(AMOTION_EVENT_AXIS_Y);
+        y = mapped(1);
       if (fabsf(y) > .55f)
         a.select(y > 0 ? 1 : 0);
       return 1;
     }
-    float x = axis(AMOTION_EVENT_AXIS_X), y = axis(AMOTION_EVENT_AXIS_Y);
+    float x = mapped(0), y = mapped(1);
     auto move = a.pro ? Stick::pro(x, y) : Stick::filter(x, y, .18f);
     k.forward = -move.y;
     k.strafe = move.x;
     k.hatX = axis(AMOTION_EVENT_AXIS_HAT_X);
     k.hatY = axis(AMOTION_EVENT_AXIS_HAT_Y);
     bool calibrating = a.camera.step != 0;
-    float rx = axis(AMOTION_EVENT_AXIS_RX), ry = axis(AMOTION_EVENT_AXIS_RY);
+    float rx = mapped(2), ry = mapped(3);
     auto view = a.pro && !calibrating && !a.camera.horizontal
                     ? Stick::pro(rx, ry, true)
                     : a.camera.sample({axis(AMOTION_EVENT_AXIS_Z),
@@ -272,6 +280,7 @@ static void command(android_app *app, int32_t cmd) {
 void android_main(android_app *app) {
   App a;
   mkdir(app->activity->internalDataPath, 0700);
+  a.live.init(app->activity, a.g);
   LOG("Audio %s, wildlife %zu",
       a.sound.init(app->activity->assetManager) ? "ready" : "failed",
       a.wildlife.animals.size());
@@ -312,6 +321,7 @@ void android_main(android_app *app) {
     float forward = k.up || k.down ? float(k.up - k.down) : -k.hatY;
     float turn = k.left || k.right ? float(k.right - k.left) : k.hatX;
     int previousStep = int(a.g.bob / 3.141593f);
+    a.live.tick(a.g, a.weather.rain, dt);
     a.g.tick(std::min(dt, .1f), forward ? forward : k.forward, k.strafe,
              turn ? turn : k.turn, k.look, k.run);
     if (dt > 0) {

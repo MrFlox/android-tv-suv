@@ -15,6 +15,7 @@ uniform vec3 eye;
 uniform vec4 rot;
 uniform int mode;
 uniform float flame;
+uniform float fogDistance;
 varying vec3 color;
 void main(){
  if(mode!=1){
@@ -22,7 +23,7 @@ void main(){
    float z=dot(d.xz,rot.xy);
    vec3 v=vec3(dot(d.xz,vec2(rot.y,-rot.x)),d.y*rot.w-z*rot.z,z*rot.w+d.y*rot.z);
    gl_Position=vec4(v.xy*vec2(.96,1.70667),v.z*1.002-.16,v.z);
-   float fog=.87*smoothstep(3.,53.,length(d));
+   float fog=.87*smoothstep(3.,fogDistance,length(d));
    vec3 lit=c*(ambient+directLight*max(0.,dot(normal,lightDir)));
    lit+=vec3(1.,.42,.09)*flame*max(0.,1.-length(p-vec3(0.,1.,5.))*.28);
    if(p.z < -8.6 && p.z > -15.1 && abs(p.x)<4.2 && p.y>2.65 && p.y<6.1){
@@ -273,6 +274,7 @@ struct Renderer {
                 g.pos.z);
     glUniform1f(glGetUniformLocation(program, "flame"),
                 g.fuel > 0 ? .83f + .13f * sinf(g.time * 14) : 0);
+    glUniform1f(glGetUniformLocation(program, "fogDistance"), g.rules.fog);
     auto uniform = [&](const char *name, V v) {
       glUniform3f(glGetUniformLocation(program, name), v.x, v.y, v.z);
     };

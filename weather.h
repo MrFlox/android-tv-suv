@@ -8,9 +8,18 @@ struct Weather {
   float untilBolt = 0, untilThunder = -1;
   bool raining = false, storm = false, first = true, thunder = false;
   unsigned boltSeed = 0;
+  int overrideMode = 0;
   void tick(float dt, const Game &g) {
     elapsed += dt;
-    remaining -= dt;
+    if (overrideMode != g.rules.weather) {
+      overrideMode = g.rules.weather;
+      raining = overrideMode >= 2;
+      storm = overrideMode == 3;
+      untilBolt = 3;
+      remaining = overrideMode ? 30 : 13;
+    }
+    if (!overrideMode)
+      remaining -= dt;
     if (remaining <= 0) {
       raining = !raining;
       if (raining)
