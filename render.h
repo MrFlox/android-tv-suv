@@ -1,4 +1,5 @@
 #pragma once
+#include "chunks.h"
 #include "cottage.h"
 #include "fauna.h"
 #include "sky.h"
@@ -23,7 +24,7 @@ void main(){
    float z=dot(d.xz,rot.xy);
    vec3 v=vec3(dot(d.xz,vec2(rot.y,-rot.x)),d.y*rot.w-z*rot.z,z*rot.w+d.y*rot.z);
    gl_Position=vec4(v.xy*vec2(.96,1.70667),v.z*1.002-.16,v.z);
-   float fog=.87*smoothstep(3.,fogDistance,length(d));
+   float fog=smoothstep(3.,fogDistance,length(d));
    vec3 lit=c*(ambient+directLight*max(0.,dot(normal,lightDir)));
    lit+=vec3(1.,.42,.09)*flame*max(0.,1.-length(p-vec3(0.,1.,5.))*.28);
    if(p.z < -8.6 && p.z > -15.1 && abs(p.x)<4.2 && p.y>2.65 && p.y<6.1){
@@ -139,8 +140,6 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
     msg = !g.doorOpen                              ? "A  OPEN DOOR"
           : fabsf(g.pos.z - Cottage::front) > .55f ? "A  CLOSE DOOR"
                                                    : "DOORWAY";
-  if (fabsf(g.pos.x) > 33.8f || fabsf(g.pos.z) > 33.8f)
-    msg = "VALLEY EDGE";
   if (step)
     msg = step == 1 ? "RIGHT STICK   PUSH RIGHT" : "RIGHT STICK   PUSH UP";
   int w = strlen(msg) * 12;
@@ -151,8 +150,10 @@ struct Renderer {
   EGLDisplay display = EGL_NO_DISPLAY;
   EGLSurface surface = EGL_NO_SURFACE;
   EGLContext context = EGL_NO_CONTEXT;
-  GLuint program = 0, buffer = 0, normals = 0;
-  int count = 0, mode = 0;
+  GLuint program = 0;
+  int mode = 0;
+  StaticMesh home;
+  ChunkCache chunks;
   int requestedInterval = -1;
   bool init(ANativeWindow *window, const Game &g) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -219,30 +220,11 @@ struct Renderer {
     mode = glGetUniformLocation(program, "mode");
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
-    Mesh m = landscape(g);
+    Mesh m = landmarks();
     Cottage::build(m);
-    count = m.size();
-    glGenBuffers(1, &buffer);
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-    glBufferData(GL_ARRAY_BUFFER, count * sizeof(Vertex), m.data(),
-                 GL_STATIC_DRAW);
-    // Keep the static world normals on the GPU throughout the cycle.
-    std::vector<V> faces;
-    faces.reserve(count);
-    for (int i = 0; i < count; i += 3) {
-      V u = m[i + 1].p + m[i].p * (-1), v = m[i + 2].p + m[i].p * (-1);
-      V n{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
-      float length = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
-      if (length > 0)
-        n = n * ((n.y < 0 ? -1.f : 1.f) / length);
-      faces.insert(faces.end(), 3, n);
-    }
-    glGenBuffers(1, &normals);
-    glBindBuffer(GL_ARRAY_BUFFER, normals);
-    glBufferData(GL_ARRAY_BUFFER, count * sizeof(V), faces.data(),
-                 GL_STATIC_DRAW);
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(V), nullptr);
-    LOG("%s %dx%d triangles %d", glGetString(GL_RENDERER), w, h, count / 3);
+    home.upload(m);
+    LOG("%s %dx%d chunk size %d", glGetString(GL_RENDERER), w, h,
+        Terrain::size);
     return true;
   }
   void close() {
@@ -288,7 +270,8 @@ struct Renderer {
                 g.pos.z);
     glUniform1f(glGetUniformLocation(program, "flame"),
                 g.fuel > 0 ? .83f + .13f * sinf(g.time * 14) : 0);
-    glUniform1f(glGetUniformLocation(program, "fogDistance"), g.rules.fog);
+    glUniform1f(glGetUniformLocation(program, "fogDistance"),
+                std::min(g.rules.fog, 53.f));
     auto uniform = [&](const char *name, V v) {
       glUniform3f(glGetUniformLocation(program, name), v.x, v.y, v.z);
     };
@@ -297,7 +280,9 @@ struct Renderer {
     uniform("directLight", lighting.direct);
     uniform("lightDir", lighting.light);
     glEnableVertexAttribArray(2);
-    draw(buffer, nullptr, count);
+    chunks.draw(g);
+    if (dist(g.pos, {0, 0}) < 73)
+      home.draw();
     glDisableVertexAttribArray(2);
     glVertexAttrib3f(2, 0, 1, 0);
     Mesh props = objects(g);

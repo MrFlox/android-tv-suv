@@ -49,14 +49,29 @@ struct Mesh : std::vector<Vertex> {
 };
 V land(float x, float z) { return {x, ground(x, z), z}; }
 V land(Point p) { return land(p.x, p.z); }
-Mesh landscape(const Game &g) {
+Mesh chunkMesh(int cx, int cz) {
+  constexpr int N = Terrain::size;
+  int ox = cx * N, oz = cz * N;
   Mesh m;
-  std::mt19937 rng(31);
-  auto randf = [&]() { return float(rng() % 10000) * .0001f; };
-  for (int x = -55; x < 55; x++)
-    for (int z = -55; z < 55; z++) {
-      V a = land(x, z), b = land(x + 1, z), c = land(x + 1, z + 1),
-        d = land(x, z + 1);
+  m.reserve(4200);
+  unsigned state = Terrain::seed(cx, cz) ^ 0x7163af11u;
+  auto randf = [&]() {
+    return float(Terrain::hash(++state) >> 8) / 16777216.f;
+  };
+  V grid[N + 1][N + 1];
+  for (int i = 0; i <= N; i++)
+    for (int j = 0; j <= N; j++)
+      grid[i][j] = land(ox + i, oz + j);
+  for (int i = 0; i < N; i++)
+    for (int j = 0; j < N; j++) {
+      int x = ox + i, z = oz + j;
+      V a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1],
+        d = grid[i][j + 1];
+      if (std::min({a.y, b.y, c.y, d.y}) < -1.12f) {
+        V p{float(x), -1.12f, float(z)}, u{1, 0, 0}, v{0, 0, 1};
+        m.quad(p, p + u, p + u + v, p + v,
+               rgb(0x4c9eac) * (.955f + .08f * randf()));
+      }
       float path = z < 0 && z >= -10 ? fabsf(x + .5f)
                                      : fabsf(x + .5f - 1.6f * sinf(z * .28f));
       V col = rgb(a.y < -.8f    ? 0xbeaa7e
@@ -78,14 +93,7 @@ Mesh landscape(const Game &g) {
         }
       }
     }
-  for (int i = 0; i < 32; i++) {
-    float a = i * .19635f;
-    V p{56 * sinf(a), -5, 56 * cosf(a)};
-    float h = 12 + randf() * 20;
-    m.pillar(p, 15, 2, h * .75f, rgb(0x536079));
-    m.pillar(p + V{0, h * .75f, 0}, 3, 0, h * .25f, rgb(0xf4dac4));
-  }
-  for (auto t : g.trees) {
+  Terrain::forest(cx, cz, [&](Tree t, bool) {
     V p = land(t.p);
     float h = t.h;
     m.pillar(p + V{0, -.28f, 0}, .23f, .12f, h * .65f, rgb(0x654032));
@@ -93,14 +101,18 @@ Mesh landscape(const Game &g) {
     for (int i = 0; i < 3; i++)
       m.pillar(p + V{0, h * (.22f + .19f * i), 0}, h * (.25f - .04f * i), 0,
                h * .41f, rgb(gold ? 0xe28a33 : 0x286050) * (.72f + .24f * i));
-  }
-  for (int i = 0; i < 340; i++) {
-    V p = land(randf() * 88 - 44, randf() * 88 - 44);
+  });
+  for (int i = 0; i < 8; i++) {
+    V p = land(ox + N * randf(), oz + N * randf());
     if (fabsf(p.x) < 3 || Cottage::inside({p.x, p.z}, 1.5f))
       continue;
     float r = .13f + randf() * .7f;
     m.pillar(p + V{0, -.2f, 0}, r, r * .61f, r, rgb(0x756d68));
   }
+  return m;
+}
+Mesh landmarks() {
+  Mesh m;
   // Broken stone gate and suspended amber shard
   for (float x : {-2.f, 2.f}) {
     for (int j = -2; j < 5; j++)
@@ -117,12 +129,6 @@ Mesh landscape(const Game &g) {
     m.pillar(land(.63f * cosf(a), 5 + .63f * sinf(a)), .22f, .16f, .2f,
              rgb(0x574653));
   }
-  for (int x = -48; x < 48; x += 3)
-    for (int z = -48; z < 48; z += 3) {
-      V a{float(x), -1.12f, float(z)}, u{3, 0, 0}, v{0, 0, 3};
-      m.quad(a, a + u, a + u + v, a + v,
-             rgb(0x4c9eac) * (.94f + .1f * randf()));
-    }
   return m;
 }
 Mesh objects(const Game &g) {
@@ -141,6 +147,8 @@ Mesh objects(const Game &g) {
     m.tri(p + V{-.12f, y, 0}, p + V{.12f, y, 0}, p + V{0, y - .15f, 0},
           rgb(0xffe596));
   }
+  if (dist(g.pos, g.fire) > 52)
+    return m;
   V p = land(g.fire) + V{0, .08f, 0};
   m.beam(p, 1, .21f, .2f, rgb(0x492834));
   m.beam(p, .2f, .21f, 1, rgb(0x492834));

@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <random>
+#include <set>
 #include <vector>
 
 struct Point {
@@ -16,11 +17,43 @@ inline bool inside(Point p, float margin = 0) {
   return fabsf(p.x) < 4 + margin && p.z < front + margin && p.z > back - margin;
 }
 } // namespace Cottage
+namespace Terrain {
+constexpr int size = 16;
+using Cell = std::pair<int, int>;
+inline Cell cell(Point p) {
+  return {int(floorf(p.x / size)), int(floorf(p.z / size))};
+}
+inline unsigned hash(unsigned v) {
+  v ^= v >> 16;
+  v *= 0x7feb352du;
+  v ^= v >> 15;
+  v *= 0x846ca68bu;
+  return v ^ (v >> 16);
+}
+inline unsigned seed(int x, int z) {
+  return hash(hash(unsigned(x) + 1427u) ^ unsigned(z) * 0x9e3779b9u);
+}
+inline float noise(float x, float z) {
+  int i = int(floorf(x)), j = int(floorf(z));
+  float u = x - i, v = z - j;
+  u = u * u * (3 - 2 * u);
+  v = v * v * (3 - 2 * v);
+  auto sample = [](int a, int b) {
+    return float(seed(a, b) >> 8) / 8388608.f - 1.f;
+  };
+  return (1 - v) * ((1 - u) * sample(i, j) + u * sample(i + 1, j)) +
+         v * ((1 - u) * sample(i, j + 1) + u * sample(i + 1, j + 1));
+}
+} // namespace Terrain
 inline float ground(float x, float z) {
   float hills = 1.6f * sinf(.15f * x + .07f * z) + 1.2f * cosf(.19f * z) +
                 .45f * cosf(.33f * x - .21f * z);
+  float blend = std::clamp((std::max(fabsf(x), fabsf(z)) - 22) / 22, 0.f, 1.f);
+  blend = blend * blend * (3 - 2 * blend);
+  float wild = .95f + Terrain::noise(x / 36, z / 36) * 5.2f +
+               Terrain::noise(x / 13 + 19, z / 13) * 1.5f;
   float natural =
-      hills * .65f + .045f * fabsf(x) -
+      hills * .65f + (1 - blend) * .045f * fabsf(x) + blend * wild -
       2.8f * expf(-.009f * ((x - 8) * (x - 8) + (z - 16) * (z - 16)));
   float d = hypotf(std::max(0.f, fabsf(x) - 4.5f),
                    std::max(0.f, fabsf(z + 12) - 4.f));
@@ -31,6 +64,25 @@ struct Tree {
   Point p;
   float h;
 };
+namespace Terrain {
+// Shared by the visual mesh, collision bodies and wood pickups.
+template <class Emit> void forest(int cx, int cz, Emit emit) {
+  for (auto t : {Tree{{-4, 5}, 8}, Tree{{5, 6}, 9}, Tree{{-6, 10}, 6}})
+    if (cell(t.p) == Cell{cx, cz})
+      emit(t, false);
+  unsigned state = seed(cx, cz);
+  auto rnd = [&]() { return float(hash(++state) >> 8) / 16777216.f; };
+  float density = .58f + .32f * noise(cx * .37f, cz * .37f);
+  for (int i = 0; i < 16; i++) {
+    Point p{float(cx * size + 4 * (i % 4)) + .65f + 2.7f * rnd(),
+            float(cz * size + 4 * (i / 4)) + .65f + 2.7f * rnd()};
+    if (rnd() > density || dist(p, {0, 0}) < 9 || Cottage::inside(p, 2.4f) ||
+        (fabsf(p.x) < 4 && p.z > 0 && p.z < 24) || ground(p.x, p.z) < -.95f)
+      continue;
+    emit(Tree{p, 3.8f + 5.7f * rnd()}, rnd() < .34f);
+  }
+}
+} // namespace Terrain
 struct Rules {
   bool vsync = false;
   float jumpSpeed = 5.6f, gravity = 16;
@@ -72,20 +124,30 @@ struct Game {
   float solarTime = 38.f;
   int wood = 0;
   std::vector<Tree> trees;
-  std::vector<Point> logs{{-.9f, 2}, {1.6f, 3.8f}, {-2, 6}};
-  Game() {
-    std::mt19937 rng(471);
-    std::uniform_real_distribution<float> coord(-48, 48);
-    trees = {{{-4, 5}, 8}, {{5, 6}, 9}, {{-6, 10}, 6}};
-    for (int i = 0; i < 320; i++) {
-      Point p{coord(rng), coord(rng)};
-      if (dist(p, pos) < 9 || Cottage::inside(p, 2.4f) ||
-          ground(p.x, p.z) < -.95f || (fabsf(p.x) < 4 && p.z > 0))
-        continue;
-      trees.push_back({p, 6 + .06f * coord(rng)});
-      if (i % 3 == 0)
-        logs.push_back({p.x + .9f, p.z});
+  std::vector<Point> logs;
+  std::set<std::pair<float, float>> collected;
+  Terrain::Cell center{0, 0};
+  Game() { stream(); }
+  void stream() {
+    center = Terrain::cell(pos);
+    logs.clear();
+    trees.clear();
+    auto add = [&](Point p) {
+      if (!collected.count({p.x, p.z}))
+        logs.push_back(p);
+    };
+    if (dist(pos, {0, 0}) < 52) {
+      add({-.9f, 2});
+      add({1.6f, 3.8f});
+      add({-2, 6});
     }
+    for (int x = center.first - 2; x <= center.first + 2; x++)
+      for (int z = center.second - 2; z <= center.second + 2; z++)
+        Terrain::forest(x, z, [&](Tree t, bool wood) {
+          trees.push_back(t);
+          if (wood && ground(t.p.x + .9f, t.p.z) > -1.08f)
+            add({t.p.x + .9f, t.p.z});
+        });
   }
   int nearby() const {
     int result = -1;
@@ -116,6 +178,7 @@ struct Game {
     int n = nearby();
     if (n >= 0) {
       pickups.push_back({logs[n], 0});
+      collected.emplace(logs[n].x, logs[n].z);
       logs.erase(logs.begin() + n);
       wood++;
     }
@@ -141,8 +204,6 @@ struct Game {
         p = {center.x + x * scale, center.z + z * scale};
         corrected = true;
       };
-      p.x = std::clamp(p.x, -34.f, 34.f);
-      p.z = std::clamp(p.z, -34.f, 34.f);
       auto wall = [&](float x, float z, float w, float h) {
         float dx = p.x - x, dz = p.z - z;
         if (fabsf(dx) >= w || fabsf(dz) >= h)
@@ -174,9 +235,11 @@ struct Game {
     return false;
   }
   void move(Point delta) {
+    if (Terrain::cell(pos) != center)
+      stream();
     Point start = pos;
     if (!resolve(start, delta)) {
-      // Overlapping colliders or a tree against the map boundary.
+      // Recover from overlapping colliders.
       bool found = false;
       for (int ring = 1; ring <= 10 && !found; ring++)
         for (int i = 0; i < 16; i++) {
@@ -201,6 +264,8 @@ struct Game {
       Point q{pos.x + delta.x / steps, pos.z + delta.z / steps};
       if (resolve(q, delta))
         pos = q;
+      if (Terrain::cell(pos) != center)
+        stream();
     }
     if (!airborne)
       bob += dist(start, pos) * 2.5f;

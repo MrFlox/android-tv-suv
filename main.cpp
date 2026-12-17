@@ -370,8 +370,11 @@ void android_main(android_app *app) {
     seconds += dt;
     frames++;
     if (seconds >= 3) {
-      LOG("%.1f FPS pos %.1f %.1f GL %x audio blocks %u", frames / seconds,
-          a.g.pos.x, a.g.pos.z, glGetError(), a.sound.blocks.load());
+      LOG("%.1f FPS pos %.1f %.1f GL %x audio blocks %u chunk %d,%d visible %d "
+          "uploads %u",
+          frames / seconds, a.g.pos.x, a.g.pos.z, glGetError(),
+          a.sound.blocks.load(), a.g.center.first, a.g.center.second,
+          a.r.chunks.visible, a.r.chunks.uploads);
       frames = 0;
       seconds = 0;
     }

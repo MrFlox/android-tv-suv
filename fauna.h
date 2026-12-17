@@ -10,31 +10,58 @@ struct Animal {
 struct Wildlife {
   std::vector<Animal> animals;
   float water = 0, frogs = 0;
-  Wildlife() {
-    auto add = [&](Species s, Point p, float angle) {
-      animals.push_back({s, p, p, angle, animals.size() * 2.39996f});
+  Terrain::Cell center{0, 0};
+  Wildlife() { populate(center, true); }
+  void populate(Terrain::Cell next, bool initial = false) {
+    auto near = [](Terrain::Cell a, Terrain::Cell b) {
+      return abs(a.first - b.first) <= 3 && abs(a.second - b.second) <= 3;
     };
-    add(Species::Fox, {-2.15f, 4.7f}, 1.95f);
-    add(Species::Hare, {2.45f, 4.6f}, -1.95f);
-    add(Species::Hare, {3.2f, 5.2f}, -2.2f);
-    std::mt19937 rng(4812);
-    auto coord = [&]() { return (int(rng() % 640) - 320) * .1f; };
-    for (int i = 0; i < 30; i++) {
-      Point p{coord(), coord()};
-      if (ground(p.x, p.z) > -.6f && dist(p, {0, 0}) > 9 &&
-          !Cottage::inside(p, 1))
-        add(i % 4 ? Species::Hare : Species::Fox, p, i * 2.35f);
-    }
-    for (int i = 0; i < 1500 && animals.size() < 46; i++) {
-      Point p{coord() * .47f + 7, coord() * .47f + 14};
-      if (fabsf(ground(p.x, p.z) + 1.03f) < .12f)
-        add(Species::Frog, p, i * .85f);
-    }
-    for (int i = 0; i < 14; i++)
-      add(Species::Bird, {coord() * .6f, coord() * .6f}, i * .7f);
+    animals.erase(std::remove_if(animals.begin(), animals.end(),
+                                 [&](const Animal &a) {
+                                   return !near(Terrain::cell(a.home), next);
+                                 }),
+                  animals.end());
+    for (int x = next.first - 3; x <= next.first + 3; x++)
+      for (int z = next.second - 3; z <= next.second + 3; z++) {
+        if (!initial && near({x, z}, center))
+          continue;
+        unsigned state = Terrain::seed(x, z) ^ 0xf20a091u;
+        auto rnd = [&]() {
+          return float(Terrain::hash(++state) >> 8) / 16777216.f;
+        };
+        auto add = [&](Species s, Point p, float angle) {
+          animals.push_back({s, p, p, angle, 6.28f * rnd()});
+        };
+        if (x == -1 && z == 0)
+          add(Species::Fox, {-2.15f, 4.7f}, 1.95f);
+        if (x == 0 && z == 0) {
+          add(Species::Hare, {2.45f, 4.6f}, -1.95f);
+          add(Species::Hare, {3.2f, 5.2f}, -2.2f);
+        }
+        auto point = [&]() {
+          return Point{(x + rnd()) * Terrain::size,
+                       (z + rnd()) * Terrain::size};
+        };
+        if (rnd() < .3f)
+          add(Species::Bird, point(), 0);
+        Point p = point();
+        if (ground(p.x, p.z) > -.6f && dist(p, {0, 0}) > 9 &&
+            !Cottage::inside(p, 1))
+          add(rnd() < .3f ? Species::Fox : Species::Hare, p, rnd() * 6.28f);
+        for (int i = 0; i < 12; i++) {
+          p = point();
+          if (fabsf(ground(p.x, p.z) + 1.03f) < .12f) {
+            add(Species::Frog, p, rnd() * 6.28f);
+            break;
+          }
+        }
+      }
+    center = next;
   }
   void tick(const Game &g, float dt) {
-    water = std::max(0.f, 1 - dist(g.pos, {8, 16}) / 19);
+    if (center != g.center)
+      populate(g.center);
+    water = std::clamp((.15f - g.floorY()) * .78f, 0.f, 1.f);
     frogs = 0;
     for (auto &a : animals) {
       float t = g.time + a.seed;
@@ -42,7 +69,8 @@ struct Wildlife {
         float angle = .28f * g.time + a.seed;
         a.p = {a.home.x + 11 * sinf(angle), a.home.z + 11 * cosf(angle)};
         a.yaw = angle + 1.5708f;
-        a.lift = 6.6f + 1.7f * sinf(t * .72f);
+        a.lift =
+            std::max(0.f, ground(a.p.x, a.p.z)) + 6.6f + 1.7f * sinf(t * .72f);
         a.stride = t * 12;
         continue;
       }
@@ -73,8 +101,7 @@ struct Wildlife {
               a.p.z + dt * speed * cosf(a.yaw)};
       float h = ground(q.x, q.z);
       if (!Cottage::inside(q, .6f) &&
-          (frog ? fabsf(h + 1.1f) < .42f : h > -.97f) && dist(q, g.fire) > 1 &&
-          fabsf(q.x) < 35 && fabsf(q.z) < 35)
+          (frog ? fabsf(h + 1.1f) < .42f : h > -.97f) && dist(q, g.fire) > 1)
         a.p = q;
       else
         a.yaw += 3.14f;
