@@ -3,6 +3,29 @@
 #include <cstdio>
 
 int main() {
+  Game walk, run;
+  for (int i = 0; i < 60; i++) {
+    walk.tick(1.f / 60, 1, 0, 0, 0);
+    run.tick(1.f / 60, 1, 0, 0, 0, true);
+  }
+  assert(fabsf(walk.pos.z + 3.8f) < .01f && fabsf(run.pos.z + 6.6f) < .01f);
+  run.move({0, -4});
+  assert(run.atDoor() && !Cottage::inside(run.pos));
+  run.interact();
+  for (int i = 0; i < 55; i++)
+    run.tick(1.f / 60, 1, 0, 0, 0, true);
+  assert(Cottage::inside(run.pos) && run.warming() && run.pos.z > -13.4f);
+  float heat = run.heat;
+  run.tick(.1f, 0, 0, 0, 0);
+  assert(run.heat > heat);
+  run.move({0, 6});
+  assert(!Cottage::inside(run.pos) && run.atDoor());
+  run.interact();
+  assert(!run.doorOpen);
+  run.pos = {6, -12};
+  run.move({-4, 0});
+  assert(run.pos.x > 4);
+  puts("PASS sprint, closed door, entrance, hearth, exit, wall");
   Game g;
   g.interact();
   assert(g.wood == 1 && g.pickups.size() == 1);

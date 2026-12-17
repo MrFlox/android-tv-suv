@@ -21,7 +21,8 @@ struct Wildlife {
     auto coord = [&]() { return (int(rng() % 640) - 320) * .1f; };
     for (int i = 0; i < 30; i++) {
       Point p{coord(), coord()};
-      if (ground(p.x, p.z) > -.6f && dist(p, {0, 0}) > 9)
+      if (ground(p.x, p.z) > -.6f && dist(p, {0, 0}) > 9 &&
+          !Cottage::inside(p, 1))
         add(i % 4 ? Species::Hare : Species::Fox, p, i * 2.35f);
     }
     for (int i = 0; i < 1500 && animals.size() < 46; i++) {
@@ -71,7 +72,8 @@ struct Wildlife {
       Point q{a.p.x + dt * speed * sinf(a.yaw),
               a.p.z + dt * speed * cosf(a.yaw)};
       float h = ground(q.x, q.z);
-      if ((frog ? fabsf(h + 1.1f) < .42f : h > -.97f) && dist(q, g.fire) > 1 &&
+      if (!Cottage::inside(q, .6f) &&
+          (frog ? fabsf(h + 1.1f) < .42f : h > -.97f) && dist(q, g.fire) > 1 &&
           fabsf(q.x) < 35 && fabsf(q.z) < 35)
         a.p = q;
       else

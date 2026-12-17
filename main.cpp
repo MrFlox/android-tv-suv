@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 struct Controls {
+  bool run = false;
   bool up = false, down = false, left = false, right = false;
   float forward = 0, strafe = 0, turn = 0, look = 0;
   float hatX = 0, hatY = 0;
@@ -98,10 +99,11 @@ static int32_t input(android_app *app, AInputEvent *e) {
   if (a.exiting)
     return 1;
   int source = AInputEvent_getSource(e);
-  bool controller = (source & AINPUT_SOURCE_CLASS_JOYSTICK) ||
-                    (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY &&
-                     AKeyEvent_getScanCode(e) == 313) ||
-                    (source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD;
+  bool controller =
+      (source & AINPUT_SOURCE_CLASS_JOYSTICK) ||
+      (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY &&
+       (AKeyEvent_getScanCode(e) == 313 || AKeyEvent_getScanCode(e) == 308)) ||
+      (source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD;
   if (controller && a.padId != AInputEvent_getDeviceId(e)) {
     a.padId = AInputEvent_getDeviceId(e);
     a.pro = isProController(app->activity->vm, a.padId);
@@ -154,8 +156,13 @@ static int32_t input(android_app *app, AInputEvent *e) {
       LOG("Pro key %d scan %d", key, AKeyEvent_getScanCode(e));
     if (AKeyEvent_getScanCode(e) == 313 || key == AKEYCODE_BUTTON_R2)
       key = AKEYCODE_BUTTON_START;
+    if (AKeyEvent_getScanCode(e) == 308)
+      key = AKEYCODE_BUTTON_L1;
   }
   switch (key) {
+  case AKEYCODE_BUTTON_L1:
+    k.run = pressed && !a.paused;
+    return 1;
   case AKEYCODE_BUTTON_B:
     if (tap && a.paused)
       a.pause(false);
@@ -306,7 +313,7 @@ void android_main(android_app *app) {
     float turn = k.left || k.right ? float(k.right - k.left) : k.hatX;
     int previousStep = int(a.g.bob / 3.141593f);
     a.g.tick(std::min(dt, .1f), forward ? forward : k.forward, k.strafe,
-             turn ? turn : k.turn, k.look);
+             turn ? turn : k.turn, k.look, k.run);
     if (dt > 0) {
       sampleTime += dt;
       ++sampleFrames;
@@ -322,8 +329,12 @@ void android_main(android_app *app) {
     bool step = int(a.g.bob / 3.141593f) > previousStep;
     float fire =
         std::min(1.f, a.g.fuel) * (1 - ramp(1, 9, dist(a.g.pos, a.g.fire)));
+    bool inside = Cottage::inside(a.g.pos);
+    if (inside)
+      fire = 1 - ramp(1, 7, dist(a.g.pos, Cottage::hearth));
     a.sound.update(sky.night, a.wildlife.water, a.wildlife.frogs,
-                   a.weather.rain, fire, step, a.weather.thunder);
+                   a.weather.rain * (inside ? .32f : 1.f), fire, step,
+                   a.weather.thunder);
     if (a.weather.flash == 1)
       LOG("Lightning, thunder in %.2fs", a.weather.untilThunder);
     if (a.weather.thunder)

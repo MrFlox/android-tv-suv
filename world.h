@@ -57,7 +57,8 @@ Mesh landscape(const Game &g) {
     for (int z = -55; z < 55; z++) {
       V a = land(x, z), b = land(x + 1, z), c = land(x + 1, z + 1),
         d = land(x, z + 1);
-      float path = fabsf(x + .5f - 1.6f * sinf(z * .28f));
+      float path = z < 0 && z >= -10 ? fabsf(x + .5f)
+                                     : fabsf(x + .5f - 1.6f * sinf(z * .28f));
       V col = rgb(a.y < -.8f    ? 0xbeaa7e
                   : path < 1.4f ? 0xab855d
                   : a.y > 2     ? 0xa9a34d
@@ -66,7 +67,8 @@ Mesh landscape(const Game &g) {
             (.95f + .12f * randf() - .78f * (b.y - a.y) + .4f * (d.y - a.y));
       m.tri(a, b, c, col);
       m.tri(a, c, d, col * (.92f + randf() * .12f));
-      if (path > 1.3f && a.y > -.95f && randf() < .49f) {
+      if (path > 1.3f && a.y > -.95f && randf() < .49f &&
+          !Cottage::inside({a.x, a.z}, 1.1f)) {
         V p = land(x + randf(), z + randf());
         for (int j = -1; j <= 1; j++) {
           V q = p + V{.09f * j, -.06f, 0};
@@ -94,7 +96,7 @@ Mesh landscape(const Game &g) {
   }
   for (int i = 0; i < 340; i++) {
     V p = land(randf() * 88 - 44, randf() * 88 - 44);
-    if (fabsf(p.x) < 3)
+    if (fabsf(p.x) < 3 || Cottage::inside({p.x, p.z}, 1.5f))
       continue;
     float r = .13f + randf() * .7f;
     m.pillar(p + V{0, -.2f, 0}, r, r * .61f, r, rgb(0x756d68));

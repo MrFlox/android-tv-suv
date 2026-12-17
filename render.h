@@ -1,4 +1,5 @@
 #pragma once
+#include "cottage.h"
 #include "fauna.h"
 #include "sky.h"
 #include <EGL/egl.h>
@@ -24,6 +25,11 @@ void main(){
    float fog=.87*smoothstep(3.,53.,length(d));
    vec3 lit=c*(ambient+directLight*max(0.,dot(normal,lightDir)));
    lit+=vec3(1.,.42,.09)*flame*max(0.,1.-length(p-vec3(0.,1.,5.))*.28);
+   if(p.z < -8.6 && p.z > -15.1 && abs(p.x)<4.2 && p.y>2.65 && p.y<6.1){
+     float hearth=max(0.,1.-length(p-vec3(0.,3.55,-14.1))*.18);
+     lit+=vec3(1.,.48,.13)*hearth*hearth*.92+c*vec3(.29,.19,.09);
+     if(c.r>.93 && c.g>.59)lit=max(lit,c);
+   }
    color=mix(mode==2?c:lit,fogColor,fog);
  }else{
    gl_Position=vec4(p,1.);
@@ -123,11 +129,15 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
   if (g.fuel > 0)
     rect(46, 70, 1.92f * g.fuel, 3, 0xffda73);
   rect(478, 268, 4, 4, 0xffffff);
-  const char *msg = g.canBurn()                             ? "OK  ADD WOOD"
-                    : g.nearby() >= 0                       ? "OK  TAKE WOOD"
-                    : dist(g.pos, g.fire) < 4 && g.fuel > 0 ? "WARMING"
-                    : g.wood                                ? "RETURN TO FIRE"
-                                                            : "FIND WOOD";
+  const char *msg = g.canBurn()       ? "OK  ADD WOOD"
+                    : g.nearby() >= 0 ? "OK  TAKE WOOD"
+                    : g.warming()     ? "WARMING"
+                    : g.wood          ? "RETURN TO FIRE"
+                                      : "FIND WOOD";
+  if (g.atDoor())
+    msg = !g.doorOpen                              ? "OK  OPEN DOOR"
+          : fabsf(g.pos.z - Cottage::front) > .55f ? "OK  CLOSE DOOR"
+                                                   : "DOORWAY";
   if (fabsf(g.pos.x) > 33.8f || fabsf(g.pos.z) > 33.8f)
     msg = "VALLEY EDGE";
   if (step)
@@ -201,6 +211,7 @@ struct Renderer {
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     Mesh m = landscape(g);
+    Cottage::build(m);
     count = m.size();
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -274,6 +285,7 @@ struct Renderer {
     glDisableVertexAttribArray(2);
     glVertexAttrib3f(2, 0, 1, 0);
     Mesh props = objects(g);
+    Cottage::animate(props, g);
     wildlife.draw(props, g);
     draw(0, props.data(), props.size());
     if (!g.pickups.empty()) {

@@ -8,11 +8,23 @@ struct Point {
   float x, z;
 };
 inline float dist(Point a, Point b) { return hypotf(a.x - b.x, a.z - b.z); }
+namespace Cottage {
+constexpr float base = 2.65f, front = -9, back = -15;
+constexpr Point hearth{0, back + 1};
+inline bool inside(Point p, float margin = 0) {
+  return fabsf(p.x) < 4 + margin && p.z < front + margin && p.z > back - margin;
+}
+} // namespace Cottage
 inline float ground(float x, float z) {
   float hills = 1.6f * sinf(.15f * x + .07f * z) + 1.2f * cosf(.19f * z) +
                 .45f * cosf(.33f * x - .21f * z);
-  return hills * .65f + .045f * fabsf(x) -
-         2.8f * expf(-.009f * ((x - 8) * (x - 8) + (z - 16) * (z - 16)));
+  float natural =
+      hills * .65f + .045f * fabsf(x) -
+      2.8f * expf(-.009f * ((x - 8) * (x - 8) + (z - 16) * (z - 16)));
+  float d = hypotf(std::max(0.f, fabsf(x) - 4.5f),
+                   std::max(0.f, fabsf(z + 12) - 4.f));
+  float t = std::min(1.f, d / 8);
+  return Cottage::base + (natural - Cottage::base) * t * t * (3 - 2 * t);
 }
 struct Tree {
   Point p;
@@ -25,7 +37,14 @@ struct Game {
   };
   std::vector<Pickup> pickups;
   Point pos{0, 0}, fire{0, 5};
-  float yaw = 0, pitch = -.03f, heat = 80, fuel = 0, time = 0, bob = 0;
+  float yaw = 3.141593f, pitch = .07f, heat = 80, fuel = 0, time = 0, bob = 0;
+  bool doorOpen = false;
+  float door = 0;
+  bool atDoor() const { return dist(pos, {0, Cottage::front}) < 2.45f; }
+  bool warming() const {
+    return (fuel > 0 && dist(pos, fire) < 4) ||
+           (Cottage::inside(pos) && dist(pos, Cottage::hearth) < 3.7f);
+  }
   static constexpr float cycleSeconds = 120.f;
   float solarTime = 38.f;
   int wood = 0;
@@ -37,8 +56,8 @@ struct Game {
     trees = {{{-4, 5}, 8}, {{5, 6}, 9}, {{-6, 10}, 6}};
     for (int i = 0; i < 320; i++) {
       Point p{coord(rng), coord(rng)};
-      if (dist(p, pos) < 9 || ground(p.x, p.z) < -.95f ||
-          (fabsf(p.x) < 4 && p.z > 0))
+      if (dist(p, pos) < 9 || Cottage::inside(p, 2.4f) ||
+          ground(p.x, p.z) < -.95f || (fabsf(p.x) < 4 && p.z > 0))
         continue;
       trees.push_back({p, 6 + .06f * coord(rng)});
       if (i % 3 == 0)
@@ -61,6 +80,11 @@ struct Game {
     return wood > 0 && dist(pos, fire) < 2.7f && fuel < 75;
   }
   void interact() {
+    if (atDoor()) {
+      if (!doorOpen || fabsf(pos.z - Cottage::front) > .55f)
+        doorOpen = !doorOpen;
+      return;
+    }
     if (canBurn()) {
       wood--;
       fuel += 25;
@@ -96,6 +120,26 @@ struct Game {
       };
       p.x = std::clamp(p.x, -34.f, 34.f);
       p.z = std::clamp(p.z, -34.f, 34.f);
+      auto wall = [&](float x, float z, float w, float h) {
+        float dx = p.x - x, dz = p.z - z;
+        if (fabsf(dx) >= w || fabsf(dz) >= h)
+          return;
+        if (w - fabsf(dx) < h - fabsf(dz))
+          p.x = x + copysignf(w + .0001f, dx);
+        else
+          p.z = z + copysignf(h + .0001f, dz);
+        corrected = true;
+      };
+      if (Cottage::inside(p, 1)) {
+        for (float s : {-1.f, 1.f}) {
+          wall(s * 4, -12, .34f, 3.32f);
+          wall(s * 2.5f, Cottage::front, 1.72f, .35f);
+        }
+        wall(0, Cottage::back, 4.32f, .35f);
+        wall(0, -14.5f, 1.52f, 1.13f);
+        if (!doorOpen || door < .7f)
+          wall(0, Cottage::front, 1.25f, .35f);
+      }
       circle(fire, .7f);
       for (auto &tree : trees)
         circle(tree.p, .48f);
@@ -137,7 +181,9 @@ struct Game {
     }
     bob += dist(start, pos) * 2.5f;
   }
-  void tick(float dt, float forward, float strafe, float turn, float look) {
+  void tick(float dt, float forward, float strafe, float turn, float look,
+            bool run = false) {
+    door = std::clamp(door + (doorOpen ? 1 : -1) * dt * 2.6f, 0.f, 1.f);
     for (auto &p : pickups)
       p.age += dt;
     pickups.erase(std::remove_if(pickups.begin(), pickups.end(),
@@ -147,13 +193,13 @@ struct Game {
     solarTime = fmodf(solarTime + dt, cycleSeconds);
     yaw += turn * dt * 1.95f;
     pitch = std::clamp(pitch - look * dt * 1.45f, -1.2f, 1.1f);
-    float speed = dt * 3.8f / std::max(1.f, hypotf(forward, strafe));
+    float speed =
+        dt * (run ? 6.6f : 3.8f) / std::max(1.f, hypotf(forward, strafe));
     move({speed * (forward * sinf(yaw) + strafe * cosf(yaw)),
           speed * (forward * cosf(yaw) - strafe * sinf(yaw))});
     fuel = std::max(0.f, fuel - dt);
     if (heat < 80 || bob > 0 || wood || fuel > 0) {
-      heat = std::min(
-          100.f, heat + dt * ((fuel > 0 && dist(pos, fire) < 4) ? 8.f : -.65f));
+      heat = std::min(100.f, heat + dt * (warming() ? 8.f : -.65f));
       if (heat <= 0) {
         float currentTime = solarTime;
         *this = Game{};

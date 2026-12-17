@@ -82,6 +82,8 @@ struct Weather {
       float y = wrap(
           (hash % 9689) * .001f - elapsed * (8 + (hash % 5) * .51f) - eye, 10);
       V p{x + g.pos.x, eye + y, z + g.pos.z};
+      if (p.y < 6.6f && Cottage::inside({p.x, p.z}, .4f))
+        continue;
       V w = V{c, 0, -s} * (.0017f * depth + .001f);
       m.tri(p + w, p + w * (-1), p + V{-.037f, .24f, 0}, rgb(0xd0eaff));
     }
