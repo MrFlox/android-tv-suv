@@ -3,6 +3,35 @@
 #include <cstdio>
 
 int main() {
+  for (int hz : {30, 60, 120}) {
+    Game jump;
+    float base = jump.eyeY(), peak = 0;
+    assert(jump.jump());
+    int landings = 0;
+    for (int i = 0; i < hz; i++) {
+      jump.tick(1.f / hz, 0, 0, 0, 0);
+      peak = std::max(peak, jump.eyeY() - base);
+      if (i == hz / 3)
+        assert(!jump.jump());
+      if (jump.landed)
+        landings++;
+    }
+    assert(landings == 1 && fabsf(peak - .98f) < .01f && jump.eyeY() == base);
+    assert(jump.jump());
+    for (int i = 0; i < hz; i++)
+      jump.tick(1.f / hz, 1, 0, 0, 0, true);
+    assert(!jump.airborne && jump.pos.z < -6.5f);
+    jump.pos = {0, -9};
+    jump.doorOpen = true;
+    jump.door = 1;
+    assert(jump.jump());
+    for (int i = 0; i < hz; i++) {
+      jump.tick(1.f / hz, 0, 0, 0, 0);
+      assert(jump.lift <= .46f);
+    }
+    assert(!jump.airborne);
+  }
+  puts("PASS jump at 30/60/120 Hz, landing, slope, sprint, doorway");
   Game walk, run;
   for (int i = 0; i < 60; i++) {
     walk.tick(1.f / 60, 1, 0, 0, 0);

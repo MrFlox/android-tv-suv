@@ -104,7 +104,7 @@ static int32_t input(android_app *app, AInputEvent *e) {
   bool controller =
       (source & AINPUT_SOURCE_CLASS_JOYSTICK) ||
       (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY &&
-       (AKeyEvent_getScanCode(e) == 313 || AKeyEvent_getScanCode(e) == 308)) ||
+       AKeyEvent_getScanCode(e) >= 304 && AKeyEvent_getScanCode(e) <= 318) ||
       (source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD;
   if (controller && a.padId != AInputEvent_getDeviceId(e)) {
     a.padId = AInputEvent_getDeviceId(e);
@@ -162,18 +162,31 @@ static int32_t input(android_app *app, AInputEvent *e) {
   if (a.pro && a.padId == AInputEvent_getDeviceId(e)) {
     if (tap)
       LOG("Pro key %d scan %d", key, AKeyEvent_getScanCode(e));
-    if (AKeyEvent_getScanCode(e) == 313 || key == AKEYCODE_BUTTON_R2)
+    int scan = AKeyEvent_getScanCode(e);
+    auto &buttons = a.g.rules.buttons;
+    if (scan == buttons[0])
+      key = AKEYCODE_BUTTON_A;
+    else if (scan == buttons[1])
+      key = AKEYCODE_BUTTON_B;
+    else if (scan == buttons[2])
+      key = AKEYCODE_BUTTON_X;
+    else if (scan == 313)
       key = AKEYCODE_BUTTON_START;
-    if (AKeyEvent_getScanCode(e) == 308)
-      key = AKEYCODE_BUTTON_L1;
+    else if (scan == 315)
+      key = AKEYCODE_BUTTON_THUMBR;
+    else if (scan >= 304 && scan <= 311)
+      return 1;
   }
   switch (key) {
-  case AKEYCODE_BUTTON_L1:
-    k.run = pressed && !a.paused;
-    return 1;
   case AKEYCODE_BUTTON_B:
+    k.run = pressed && !a.paused;
     if (tap && a.paused)
       a.pause(false);
+    return 1;
+  case AKEYCODE_BUTTON_X:
+  case AKEYCODE_SPACE:
+    if (tap && !a.paused && a.g.jump())
+      LOG("Jump started");
     return 1;
   case AKEYCODE_BACK:
   case AKEYCODE_BUTTON_START:
@@ -211,7 +224,6 @@ static int32_t input(android_app *app, AInputEvent *e) {
            (key >= AKEYCODE_BUTTON_A && key <= AKEYCODE_BUTTON_MODE);
   }
   switch (key) {
-  case AKEYCODE_BUTTON_Y:
   case AKEYCODE_BUTTON_THUMBR:
     if (pressed && !AKeyEvent_getRepeatCount(e)) {
       a.camera.toggle();
@@ -321,7 +333,10 @@ void android_main(android_app *app) {
     float forward = k.up || k.down ? float(k.up - k.down) : -k.hatY;
     float turn = k.left || k.right ? float(k.right - k.left) : k.hatX;
     int previousStep = int(a.g.bob / 3.141593f);
+    auto oldButtons = a.g.rules.buttons;
     a.live.tick(a.g, a.weather.rain, dt);
+    if (oldButtons != a.g.rules.buttons)
+      k.run = false;
     a.g.tick(std::min(dt, .1f), forward ? forward : k.forward, k.strafe,
              turn ? turn : k.turn, k.look, k.run);
     if (dt > 0) {
@@ -336,7 +351,9 @@ void android_main(android_app *app) {
     a.wildlife.tick(a.g, std::min(dt, .1f));
     a.weather.tick(std::min(dt, .1f), a.g);
     Sky sky(a.g, a.weather);
-    bool step = int(a.g.bob / 3.141593f) > previousStep;
+    bool step = a.g.landed || int(a.g.bob / 3.141593f) > previousStep;
+    if (a.g.landed)
+      LOG("Landed");
     float fire =
         std::min(1.f, a.g.fuel) * (1 - ramp(1, 9, dist(a.g.pos, a.g.fire)));
     bool inside = Cottage::inside(a.g.pos);

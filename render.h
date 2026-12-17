@@ -130,14 +130,14 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
   if (g.fuel > 0)
     rect(46, 70, 1.92f * g.fuel, 3, 0xffda73);
   rect(478, 268, 4, 4, 0xffffff);
-  const char *msg = g.canBurn()       ? "OK  ADD WOOD"
-                    : g.nearby() >= 0 ? "OK  TAKE WOOD"
+  const char *msg = g.canBurn()       ? "A  ADD WOOD"
+                    : g.nearby() >= 0 ? "A  TAKE WOOD"
                     : g.warming()     ? "WARMING"
                     : g.wood          ? "RETURN TO FIRE"
                                       : "FIND WOOD";
   if (g.atDoor())
-    msg = !g.doorOpen                              ? "OK  OPEN DOOR"
-          : fabsf(g.pos.z - Cottage::front) > .55f ? "OK  CLOSE DOOR"
+    msg = !g.doorOpen                              ? "A  OPEN DOOR"
+          : fabsf(g.pos.z - Cottage::front) > .55f ? "A  CLOSE DOOR"
                                                    : "DOORWAY";
   if (fabsf(g.pos.x) > 33.8f || fabsf(g.pos.z) > 33.8f)
     msg = "VALLEY EDGE";
@@ -268,9 +268,7 @@ struct Renderer {
     glEnable(GL_DEPTH_TEST);
     glUniform4f(glGetUniformLocation(program, "rot"), sinf(g.yaw), cosf(g.yaw),
                 sinf(g.pitch), cosf(g.pitch));
-    glUniform3f(glGetUniformLocation(program, "eye"), g.pos.x,
-                std::max(-1.12f, ground(g.pos.x, g.pos.z)) + 1.64f +
-                    .046f * sinf(g.bob),
+    glUniform3f(glGetUniformLocation(program, "eye"), g.pos.x, g.eyeY(),
                 g.pos.z);
     glUniform1f(glGetUniformLocation(program, "flame"),
                 g.fuel > 0 ? .83f + .13f * sinf(g.time * 14) : 0);

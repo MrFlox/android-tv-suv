@@ -32,6 +32,8 @@ struct Tree {
   float h;
 };
 struct Rules {
+  float jumpSpeed = 5.6f, gravity = 16;
+  std::array<int, 3> buttons{305, 304, 307};
   std::array<int, 4> axes{1, 2, 3, 4};
   float walk = 3.8f, run = 6.6f, turn = 1.95f, look = 1.45f, day = 120,
         fog = 53;
@@ -40,6 +42,17 @@ struct Rules {
 };
 struct Game {
   Rules rules;
+  float lift = 0, vertical = 0;
+  bool airborne = false, landed = false;
+  float floorY() const { return std::max(-1.12f, ground(pos.x, pos.z)); }
+  float eyeY() const { return floorY() + 1.64f + lift + .046f * sinf(bob); }
+  bool jump() {
+    if (airborne)
+      return false;
+    airborne = true;
+    vertical = rules.jumpSpeed;
+    return true;
+  }
   struct Pickup {
     Point location;
     float age;
@@ -188,7 +201,8 @@ struct Game {
       if (resolve(q, delta))
         pos = q;
     }
-    bob += dist(start, pos) * 2.5f;
+    if (!airborne)
+      bob += dist(start, pos) * 2.5f;
   }
   void tick(float dt, float forward, float strafe, float turn, float look,
             bool run = false) {
@@ -204,8 +218,26 @@ struct Game {
     pitch = std::clamp(pitch - look * dt * rules.look, -1.2f, 1.1f);
     float speed = dt * (run ? rules.run : rules.walk) /
                   std::max(1.f, hypotf(forward, strafe));
+    landed = false;
+    float oldFloor = floorY();
     move({speed * (forward * sinf(yaw) + strafe * cosf(yaw)),
           speed * (forward * cosf(yaw) - strafe * sinf(yaw))});
+    if (airborne && dt > 0) {
+      lift += oldFloor - floorY() + dt * (vertical - .5f * rules.gravity * dt);
+      vertical -= rules.gravity * dt;
+      if (Cottage::inside(pos, .65f)) {
+        float ceiling = fabsf(pos.z - Cottage::front) < .7f ? .46f : 1.04f;
+        if (lift > ceiling) {
+          lift = ceiling;
+          vertical = std::min(vertical, 0.f);
+        }
+      }
+      if (lift <= 0) {
+        lift = vertical = 0;
+        airborne = false;
+        landed = true;
+      }
+    }
     fuel = std::max(0.f, fuel - dt);
     if (heat < 80 || bob > 0 || wood || fuel > 0) {
       float rate = std::isfinite(rules.heatRate) ? rules.heatRate
@@ -213,7 +245,9 @@ struct Game {
       heat = std::min(100.f, heat + dt * rate);
       if (heat <= 0) {
         float currentTime = solarTime;
+        Rules activeRules = rules;
         *this = Game{};
+        rules = activeRules;
         solarTime = currentTime;
       }
     }

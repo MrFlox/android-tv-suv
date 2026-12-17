@@ -62,7 +62,7 @@ class LiveScript {
       lua_pushnumber(L, g.heat);
       lua_pushinteger(L, g.wood);
       lua_pushnumber(L, g.time);
-      if (!call(6, 12))
+      if (!call(6, 17))
         return false;
       unsigned used = 0;
       for (int j = 0; j < 4; j++) {
@@ -83,6 +83,22 @@ class LiveScript {
         dest = lua_tonumber(L, i);
         return dest >= lo && dest <= hi;
       };
+      if (!number(14, 2, 10, result.jumpSpeed) ||
+          !number(15, 8, 35, result.gravity))
+        return false;
+      unsigned keys = 0;
+      for (int j = 0; j < 3; j++) {
+        if (!lua_isinteger(L, 16 + j))
+          return false;
+        auto code = lua_tointeger(L, 16 + j);
+        if (code < 304 || code > 311)
+          return false;
+        unsigned bit = 1u << (code - 304);
+        if (keys & bit)
+          return false;
+        keys |= bit;
+        result.buttons[j] = int(code);
+      }
       if (!number(2, .1f, 20, result.walk) || !number(3, .1f, 30, result.run) ||
           !number(4, .05f, 10, result.turn) ||
           !number(5, .05f, 10, result.look) ||

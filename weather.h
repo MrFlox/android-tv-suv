@@ -75,7 +75,7 @@ struct Weather {
   void drops(Mesh &m, const Game &g) const {
     int count = int(1850 * rain);
     m.reserve(3 * count);
-    float eye = std::max(-1.12f, ground(g.pos.x, g.pos.z)) + 1.64f;
+    float eye = g.eyeY();
     float c = cosf(g.yaw), s = sinf(g.yaw);
     auto wrap = [](float d, float span) {
       return d - span * floorf(d / span) - span * .5f;
