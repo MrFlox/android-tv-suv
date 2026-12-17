@@ -1,8 +1,12 @@
 #pragma once
+#include <algorithm>
+#ifdef _WIN32
+#include "desktop.h"
+#else
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
-#include <algorithm>
 #include <android/asset_manager.h>
+#endif
 #include <atomic>
 #include <cstdint>
 #include <vector>
@@ -19,9 +23,13 @@ class ForestAudio {
   std::atomic<bool> stepPending{false}, thunderPending{false};
   float downpour = 0, crackle = 0;
   unsigned foot = 0, footPos = ~0u, thunderPos = ~0u;
+#ifdef _WIN32
+  SDL_AudioDeviceID device = 0;
+#else
   SLObjectItf engine = nullptr, mix = nullptr, player = nullptr;
   SLPlayItf play = nullptr;
   SLAndroidSimpleBufferQueueItf queue = nullptr;
+#endif
   int16_t buffers[2][block];
   int index = 0;
   std::atomic<float> night{0}, water{0}, nearFrog{0};
@@ -34,6 +42,16 @@ class ForestAudio {
     seed = seed * 1664525u + 1013904223u;
     return (seed >> 8) % n;
   }
+#ifdef _WIN32
+  static bool load(void *, const char *path, Clip &dest) {
+    auto bytes = resource(path);
+    if (bytes.empty() || bytes.size() % 2)
+      return false;
+    dest.resize(bytes.size() / 2);
+    memcpy(dest.data(), bytes.data(), bytes.size());
+    return true;
+  }
+#else
   static bool load(AAssetManager *mgr, const char *path, Clip &dest) {
     auto asset = AAssetManager_open(mgr, path, AASSET_MODE_BUFFER);
     if (!asset)
@@ -48,6 +66,7 @@ class ForestAudio {
   static void callback(SLAndroidSimpleBufferQueueItf, void *context) {
     static_cast<ForestAudio *>(context)->fill();
   }
+#endif
   void fill() {
     if (pickupPending.exchange(false))
       pickupPos = 0;
@@ -105,14 +124,21 @@ class ForestAudio {
                                   -32767.f, 32767.f));
       ++cursor;
     }
+#ifndef _WIN32
     if ((*queue)->Enqueue(queue, buf, sizeof buf) == SL_RESULT_SUCCESS)
+#endif
       ++blocks;
   }
 
 public:
   void collect() { pickupPending = true; }
   std::atomic<unsigned> blocks{0};
+#ifdef _WIN32
+  bool init() {
+    void *mgr = nullptr;
+#else
   bool init(AAssetManager *mgr) {
+#endif
     if (!load(mgr, "pickup.pcm", pickup))
       return false;
     if (!load(mgr, "rain.pcm", rainLoop) || !load(mgr, "fire.pcm", fireLoop) ||
@@ -129,6 +155,25 @@ public:
         !load(mgr, "frog.pcm", frog) || !load(mgr, "frog2.pcm", frog2) ||
         !load(mgr, "guitar.pcm", guitar))
       return false;
+#ifdef _WIN32
+    SDL_AudioSpec spec{};
+    spec.freq = rate;
+    spec.channels = 1;
+    spec.format = AUDIO_S16SYS;
+    spec.samples = block;
+    spec.userdata = this;
+    spec.callback = [](void *ctx, Uint8 *stream, int len) {
+      auto &self = *static_cast<ForestAudio *>(ctx);
+      if (len != sizeof(self.buffers[0])) {
+        memset(stream, 0, len);
+        return;
+      }
+      self.fill();
+      memcpy(stream, self.buffers[self.index ^ 1], len);
+    };
+    device = SDL_OpenAudioDevice(nullptr, 0, &spec, nullptr, 0);
+    return device != 0;
+#else
     SLEngineItf api;
     if (slCreateEngine(&engine, 0, nullptr, 0, nullptr, nullptr) ||
         (*engine)->Realize(engine, SL_BOOLEAN_FALSE) ||
@@ -160,11 +205,17 @@ public:
     fill();
     fill();
     return blocks == 2;
+#endif
   }
   void active(bool on) {
+#ifdef _WIN32
+    if (device)
+      SDL_PauseAudioDevice(device, !on);
+#else
     if (play)
       (*play)->SetPlayState(play,
                             on ? SL_PLAYSTATE_PLAYING : SL_PLAYSTATE_PAUSED);
+#endif
   }
   void update(float n, float w, float f, float rainfall, float flame, bool step,
               bool thunder) {
@@ -179,11 +230,16 @@ public:
     nearFrog = f;
   }
   ~ForestAudio() {
+#ifdef _WIN32
+    if (device)
+      SDL_CloseAudioDevice(device);
+#else
     if (player)
       (*player)->Destroy(player);
     if (mix)
       (*mix)->Destroy(mix);
     if (engine)
       (*engine)->Destroy(engine);
+#endif
   }
 };

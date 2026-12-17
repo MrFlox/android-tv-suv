@@ -1,8 +1,15 @@
 #pragma once
 #include "game.h"
+#ifdef _WIN32
+#include "desktop.h"
+#define LUA_LOG SDL_Log
+#else
 #include <android/asset_manager.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#define LUA_LOG(...)                                                           \
+  __android_log_print(ANDROID_LOG_INFO, "Mistvale", __VA_ARGS__)
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <lua.hpp>
@@ -119,35 +126,40 @@ class LiveScript {
     }
   };
   std::unique_ptr<VM> current, previous;
-  std::string path;
   static constexpr size_t maxSize = 32768;
+#ifndef _WIN32
+  std::string path;
   float untilCheck = 0;
+#endif
   bool install(const std::string &code, Game &g, float rain) {
     auto candidate = std::make_unique<VM>();
     Rules rules;
     if (code.size() > maxSize || !candidate->load(code) ||
         !candidate->evaluate(g, rain, rules)) {
-      __android_log_print(ANDROID_LOG_INFO, "Mistvale", "Lua rejected: %.200s",
-                          candidate->error());
+      LUA_LOG("Lua rejected: %.200s", candidate->error());
       return false;
     }
     previous = std::move(current);
     current = std::move(candidate);
     g.rules = rules;
-    __android_log_print(
-        ANDROID_LOG_INFO, "Mistvale",
+    LUA_LOG(
         "Lua applied walk %.2f run %.2f fog %.1f weather %d time %.2f wood %d",
         rules.walk, rules.run, rules.fog, rules.weather, g.time, g.wood);
     return true;
   }
 
 public:
+#ifdef _WIN32
+  bool init(Game &g) {
+    return install(std::string(resource("game.lua")), g, 0);
+  }
+#else
   void init(ANativeActivity *activity, Game &g) {
     path = std::string(activity->internalDataPath) + "/reload.lua";
     auto file = AAssetManager_open(activity->assetManager, "game.lua",
                                    AASSET_MODE_BUFFER);
     if (!file) {
-      __android_log_print(ANDROID_LOG_INFO, "Mistvale", "Lua missing game.lua");
+      LUA_LOG("Lua missing game.lua");
       return;
     }
     std::string code(AAsset_getLength(file), ' ');
@@ -155,7 +167,9 @@ public:
       install(code, g, 0);
     AAsset_close(file);
   }
+#endif
   void tick(Game &g, float rain, float dt) {
+#ifndef _WIN32
     untilCheck -= dt;
     if (untilCheck <= 0) {
       untilCheck = .2f;
@@ -168,14 +182,14 @@ public:
           return;
       }
     }
+#endif
     Rules next;
     while (current) {
       if (current->evaluate(g, rain, next)) {
         g.rules = next;
         return;
       }
-      __android_log_print(ANDROID_LOG_INFO, "Mistvale", "Lua rollback: %.200s",
-                          current->error());
+      LUA_LOG("Lua rollback: %.200s", current->error());
       current = std::move(previous);
     }
     g.rules = Rules{};

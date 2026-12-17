@@ -1,6 +1,10 @@
 #pragma once
 #include "world.h"
+#ifdef _WIN32
+#include "desktop.h"
+#else
 #include <GLES2/gl2.h>
+#endif
 
 struct StaticMesh {
   struct LitVertex {

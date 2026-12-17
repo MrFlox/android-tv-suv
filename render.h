@@ -3,11 +3,15 @@
 #include "cottage.h"
 #include "fauna.h"
 #include "sky.h"
+#ifdef _WIN32
+#define LOG SDL_Log
+#else
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "Mistvale", __VA_ARGS__)
+#endif
 
 const char *vert = R"(
 attribute vec3 p,c,normal;
@@ -39,7 +43,9 @@ void main(){
  }
 })";
 const char *frag = R"(
+#ifdef GL_ES
 precision mediump float;
+#endif
 varying vec3 color;
 void main(){gl_FragColor=vec4(color,1.);}
 )";
@@ -105,7 +111,11 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
       rect(326, y, 308, 52, i == menu ? gold : 0x293744);
       label(i ? U"ВЫХОД" : U"ПРОДОЛЖИТЬ", y + 16, 3, i == menu ? ink : cream);
     }
+#ifdef _WIN32
+    text(391, 377, "ENTER       ESC", cream);
+#else
     text(391, 377, "A  OK     B  ESC", cream);
+#endif
     return;
   }
   char counter[16];
@@ -142,19 +152,33 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
                                                    : "DOORWAY";
   if (step)
     msg = step == 1 ? "RIGHT STICK   PUSH RIGHT" : "RIGHT STICK   PUSH UP";
+#ifdef _WIN32
+  char prompt[32];
+  if (!strncmp(msg, "A  ", 3)) {
+    snprintf(prompt, sizeof prompt, "E OR %s", msg);
+    msg = prompt;
+  }
+#endif
   int w = strlen(msg) * 12;
   rect(468 - w / 2, 459, w + 24, 35, 0x21222c);
   text(481 - w / 2, 469, msg, 0xffdf96);
 }
 struct Renderer {
+#ifndef _WIN32
   EGLDisplay display = EGL_NO_DISPLAY;
   EGLSurface surface = EGL_NO_SURFACE;
   EGLContext context = EGL_NO_CONTEXT;
+#endif
   GLuint program = 0;
   int mode = 0;
   StaticMesh home;
   ChunkCache chunks;
   int requestedInterval = -1;
+#ifdef _WIN32
+  bool init(SDL_Window *win, const Game &g) {
+    int w,h;
+    SDL_GL_GetDrawableSize(win,&w,&h);
+#else
   bool init(ANativeWindow *window, const Game &g) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (!eglInitialize(display, nullptr, nullptr))
@@ -193,6 +217,7 @@ struct Renderer {
     EGLint w, h;
     eglQuerySurface(display, surface, EGL_WIDTH, &w);
     eglQuerySurface(display, surface, EGL_HEIGHT, &h);
+#endif
     glViewport(0, 0, w, h);
     program = glCreateProgram();
     auto attach = [&](GLenum type, const char *src) {
@@ -228,6 +253,7 @@ struct Renderer {
     return true;
   }
   void close() {
+#ifndef _WIN32
     if (display != EGL_NO_DISPLAY) {
       eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
       if (context)
@@ -236,6 +262,7 @@ struct Renderer {
         eglDestroySurface(display, surface);
       eglTerminate(display);
     }
+#endif
     *this = Renderer{};
   }
   void draw(GLuint vbo, const Vertex *data, int size) {
@@ -250,10 +277,14 @@ struct Renderer {
     int interval = g.rules.vsync ? 1 : 0;
     if (interval != requestedInterval) {
       requestedInterval = interval;
+#ifdef _WIN32
+      SDL_GL_SetSwapInterval(interval);
+#else
       if (eglSwapInterval(display, interval))
         LOG("EGL requested swap interval %d", interval);
       else
         LOG("EGL swap interval %d failed: %x", interval, eglGetError());
+#endif
     }
     glClearColor(lighting.fog.x, lighting.fog.y, lighting.fog.z, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -337,6 +368,8 @@ struct Renderer {
     }
     hud(ui, g, fps, step, menu);
     draw(0, ui.data(), ui.size());
+#ifndef _WIN32
     eglSwapBuffers(display, surface);
+#endif
   }
 };
