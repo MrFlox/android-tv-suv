@@ -13,6 +13,37 @@ struct Controls {
   float forward = 0, strafe = 0, turn = 0, look = 0;
   float hatX = 0, hatY = 0;
 };
+// Mi Box Android 9 uses Generic.kl for the Bluetooth Pro Controller.
+// Device ids change on reconnect, so look up the USB identifiers once per id.
+static bool isProController(JavaVM *vm, int id) {
+  if (id < 0)
+    return false;
+  JNIEnv *env = nullptr;
+  bool attach = vm->GetEnv((void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED;
+  if (attach && vm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+    return false;
+  if (!env)
+    return false;
+  auto cls = env->FindClass("android/view/InputDevice");
+  auto lookup =
+      env->GetStaticMethodID(cls, "getDevice", "(I)Landroid/view/InputDevice;");
+  jobject pad = env->CallStaticObjectMethod(cls, lookup, id);
+  if (env->ExceptionCheck())
+    env->ExceptionClear();
+  int vendor = 0, product = 0;
+  if (pad) {
+    vendor =
+        env->CallIntMethod(pad, env->GetMethodID(cls, "getVendorId", "()I"));
+    product =
+        env->CallIntMethod(pad, env->GetMethodID(cls, "getProductId", "()I"));
+    env->DeleteLocalRef(pad);
+  }
+  env->DeleteLocalRef(cls);
+  if (attach)
+    vm->DetachCurrentThread();
+  LOG("Input %d vendor %04x product %04x", id, vendor, product);
+  return vendor == 0x057e && product == 0x2009;
+}
 struct App {
   Game g;
   Renderer r;
@@ -21,6 +52,8 @@ struct App {
   ForestAudio sound;
   Controls keys;
   CameraInput camera;
+  int padId = -999;
+  bool pro = false;
   std::string settings;
   void loadMapping() {
     if (auto f = fopen(settings.c_str(), "r")) {
@@ -64,6 +97,20 @@ static int32_t input(android_app *app, AInputEvent *e) {
   auto &k = a.keys;
   if (a.exiting)
     return 1;
+  int source = AInputEvent_getSource(e);
+  bool controller = (source & AINPUT_SOURCE_CLASS_JOYSTICK) ||
+                    (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY &&
+                     AKeyEvent_getScanCode(e) == 313) ||
+                    (source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD;
+  if (controller && a.padId != AInputEvent_getDeviceId(e)) {
+    a.padId = AInputEvent_getDeviceId(e);
+    a.pro = isProController(app->activity->vm, a.padId);
+    k = {};
+    a.settings = std::string(app->activity->internalDataPath) +
+                 (a.pro ? "/pro-camera.txt" : "/camera.txt");
+    a.camera = {};
+    a.loadMapping();
+  }
   if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_MOTION &&
       (AInputEvent_getSource(e) & AINPUT_SOURCE_CLASS_JOYSTICK)) {
     if (AMotionEvent_getAction(e) == AMOTION_EVENT_ACTION_CANCEL) {
@@ -79,16 +126,18 @@ static int32_t input(android_app *app, AInputEvent *e) {
         a.select(y > 0 ? 1 : 0);
       return 1;
     }
-    auto move = Stick::filter(axis(AMOTION_EVENT_AXIS_X),
-                              axis(AMOTION_EVENT_AXIS_Y), .18f);
+    float x = axis(AMOTION_EVENT_AXIS_X), y = axis(AMOTION_EVENT_AXIS_Y);
+    auto move = a.pro ? Stick::pro(x, y) : Stick::filter(x, y, .18f);
     k.forward = -move.y;
     k.strafe = move.x;
     k.hatX = axis(AMOTION_EVENT_AXIS_HAT_X);
     k.hatY = axis(AMOTION_EVENT_AXIS_HAT_Y);
     bool calibrating = a.camera.step != 0;
-    auto view = a.camera.sample(
-        {axis(AMOTION_EVENT_AXIS_Z), axis(AMOTION_EVENT_AXIS_RZ),
-         axis(AMOTION_EVENT_AXIS_RX), axis(AMOTION_EVENT_AXIS_RY)});
+    float rx = axis(AMOTION_EVENT_AXIS_RX), ry = axis(AMOTION_EVENT_AXIS_RY);
+    auto view = a.pro && !calibrating && !a.camera.horizontal
+                    ? Stick::pro(rx, ry, true)
+                    : a.camera.sample({axis(AMOTION_EVENT_AXIS_Z),
+                                       axis(AMOTION_EVENT_AXIS_RZ), rx, ry});
     if (calibrating && !a.camera.step)
       a.saveMapping();
     k.turn = view.x;
@@ -100,6 +149,12 @@ static int32_t input(android_app *app, AInputEvent *e) {
   bool pressed = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_DOWN;
   int key = AKeyEvent_getKeyCode(e);
   bool tap = pressed && !AKeyEvent_getRepeatCount(e);
+  if (a.pro && a.padId == AInputEvent_getDeviceId(e)) {
+    if (tap)
+      LOG("Pro key %d scan %d", key, AKeyEvent_getScanCode(e));
+    if (AKeyEvent_getScanCode(e) == 313 || key == AKEYCODE_BUTTON_R2)
+      key = AKEYCODE_BUTTON_START;
+  }
   switch (key) {
   case AKEYCODE_BUTTON_B:
     if (tap && a.paused)
@@ -210,8 +265,6 @@ static void command(android_app *app, int32_t cmd) {
 void android_main(android_app *app) {
   App a;
   mkdir(app->activity->internalDataPath, 0700);
-  a.settings = std::string(app->activity->internalDataPath) + "/camera.txt";
-  a.loadMapping();
   LOG("Audio %s, wildlife %zu",
       a.sound.init(app->activity->assetManager) ? "ready" : "failed",
       a.wildlife.animals.size());

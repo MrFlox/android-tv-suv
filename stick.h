@@ -5,6 +5,14 @@
 
 struct Stick {
   float x = 0, y = 0;
+  // Suppress cross-axis noise on the Pro pad without snapping diagonals.
+  static Stick pro(float x, float y, bool camera = false) {
+    auto axis = [camera](float v, float other) {
+      float edge = .16f + (camera ? .17f : .31f) * std::min(1.f, fabsf(other));
+      return copysignf(std::max(0.f, (fabsf(v) - edge) / (1 - edge)), v);
+    };
+    return filter(axis(x, y), axis(y, x), 0.f, camera);
+  }
   static Stick filter(float x, float y, float dead, bool camera = false) {
     float r = sqrtf(x * x + y * y);
     if (r <= dead)
@@ -58,4 +66,3 @@ struct CameraInput {
     return Stick::filter(axes[2], axes[3], .16f, true);
   }
 };
-
