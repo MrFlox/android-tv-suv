@@ -62,8 +62,9 @@ class LiveScript {
       lua_pushnumber(L, g.heat);
       lua_pushinteger(L, g.wood);
       lua_pushnumber(L, g.time);
-      if (!call(6, 17))
+      if (!call(6, 18) || !lua_isboolean(L, 19))
         return false;
+      result.vsync = lua_toboolean(L, 19);
       unsigned used = 0;
       for (int j = 0; j < 4; j++) {
         if (!lua_isinteger(L, 10 + j))

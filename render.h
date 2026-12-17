@@ -153,6 +153,7 @@ struct Renderer {
   EGLContext context = EGL_NO_CONTEXT;
   GLuint program = 0, buffer = 0, normals = 0;
   int count = 0, mode = 0;
+  int requestedInterval = -1;
   bool init(ANativeWindow *window, const Game &g) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (!eglInitialize(display, nullptr, nullptr))
@@ -181,6 +182,10 @@ struct Renderer {
     context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx);
     if (!eglMakeCurrent(display, surface, surface, context))
       return false;
+    EGLint minimum = -1, maximum = -1;
+    eglGetConfigAttrib(display, config, EGL_MIN_SWAP_INTERVAL, &minimum);
+    eglGetConfigAttrib(display, config, EGL_MAX_SWAP_INTERVAL, &maximum);
+    LOG("EGL swap interval range %d..%d", minimum, maximum);
     EGLint w, h;
     eglQuerySurface(display, surface, EGL_WIDTH, &w);
     eglQuerySurface(display, surface, EGL_HEIGHT, &h);
@@ -257,6 +262,14 @@ struct Renderer {
   }
   void frame(const Game &g, int fps, int step, const Wildlife &wildlife,
              const Weather &weather, const Sky &lighting, int menu = -1) {
+    int interval = g.rules.vsync ? 1 : 0;
+    if (interval != requestedInterval) {
+      requestedInterval = interval;
+      if (eglSwapInterval(display, interval))
+        LOG("EGL requested swap interval %d", interval);
+      else
+        LOG("EGL swap interval %d failed: %x", interval, eglGetError());
+    }
     glClearColor(lighting.fog.x, lighting.fog.y, lighting.fog.z, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);

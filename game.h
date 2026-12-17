@@ -32,6 +32,7 @@ struct Tree {
   float h;
 };
 struct Rules {
+  bool vsync = false;
   float jumpSpeed = 5.6f, gravity = 16;
   std::array<int, 3> buttons{305, 304, 307};
   std::array<int, 4> axes{1, 2, 3, 4};
