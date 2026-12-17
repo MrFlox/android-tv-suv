@@ -72,12 +72,12 @@ for(const [i,t] of [0,.435,.735,1.08].entries()){
   save("foot"+i,x,.076);
 }
 
-// Two dry wood taps followed by a soft rising chime.
-const pickup=new Float64Array(rate*.55);
-for(const [start,hz,decay,gain] of [[0,360,39,.8],[.046,485,42,.53],[.065,880,11,.34],[.14,1320,10,.23]]){
+// Two short, dry wood taps.
+const pickup=new Float64Array(rate*.2);
+for(const [start,hz,decay,gain] of [[0,360,39,.8],[.046,485,42,.53]]){
   for(let i=Math.round(rate*start);i<pickup.length;i++){
     const t=i/rate-start, phase=2*Math.PI*hz*t;
-    const knock=decay>30 ? .45*Math.sin(2.36*phase)+(rand()-.5)*Math.exp(-95*t):0;
+    const knock=.45*Math.sin(2.36*phase)+(rand()-.5)*Math.exp(-95*t);
     pickup[i]+=gain*(Math.sin(phase)+knock)*Math.exp(-decay*t)*Math.min(1,t*800);
   }
 }
