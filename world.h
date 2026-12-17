@@ -1,0 +1,153 @@
+#pragma once
+#include "game.h"
+struct V {
+  float x, y, z;
+  V operator+(V b) const { return {x + b.x, y + b.y, z + b.z}; }
+  V operator*(float k) const { return {x * k, y * k, z * k}; }
+};
+V rgb(int c) {
+  return V{float(c >> 16), float((c >> 8) & 255), float(c & 255)} * (1 / 255.f);
+}
+struct Vertex {
+  V p, c;
+};
+struct Mesh : std::vector<Vertex> {
+  void tri(V a, V b, V c, V col) {
+    push_back({a, col});
+    push_back({b, col});
+    push_back({c, col});
+  }
+  void quad(V a, V b, V c, V d, V col) {
+    tri(a, b, c, col);
+    tri(a, c, d, col);
+  }
+  void pillar(V p, float r, float top, float h, V color, int n = 5) {
+    auto ring = [&](int i, float radius, float height) {
+      float a = i * 6.283185f / n + .4f;
+      return p + V{radius * cosf(a), height, radius * sinf(a)};
+    };
+    for (int i = 0; i < n; i++) {
+      V a = ring(i, r, 0), b = ring(i + 1, r, 0), c = ring(i + 1, top, h),
+        d = ring(i, top, h);
+      V col = color * (.79f + .25f * cosf((i + .5f) * 6.283185f / n + 1.1f));
+      tri(a, b, c, col);
+      if (top > 0) {
+        tri(a, c, d, col);
+        tri(d, c, p + V{0, h, 0}, color * 1.14f);
+      }
+    }
+  }
+  void beam(V p, float w, float h, float depth, V c) {
+    V x{w, 0, 0}, y{0, h, 0}, z{0, 0, depth};
+    p = p + x * (-.5f) + z * (-.5f);
+    quad(p, p + x, p + x + y, p + y, c);
+    quad(p + z, p + x + z, p + x + y + z, p + y + z, c * .72f);
+    quad(p, p + z, p + z + y, p + y, c * .6f);
+    quad(p + x, p + x + z, p + x + z + y, p + x + y, c * .85f);
+    quad(p + y, p + x + y, p + x + z + y, p + z + y, c * 1.22f);
+  }
+};
+V land(float x, float z) { return {x, ground(x, z), z}; }
+V land(Point p) { return land(p.x, p.z); }
+Mesh landscape(const Game &g) {
+  Mesh m;
+  std::mt19937 rng(31);
+  auto randf = [&]() { return float(rng() % 10000) * .0001f; };
+  for (int x = -55; x < 55; x++)
+    for (int z = -55; z < 55; z++) {
+      V a = land(x, z), b = land(x + 1, z), c = land(x + 1, z + 1),
+        d = land(x, z + 1);
+      float path = fabsf(x + .5f - 1.6f * sinf(z * .28f));
+      V col = rgb(a.y < -.8f    ? 0xbeaa7e
+                  : path < 1.4f ? 0xab855d
+                  : a.y > 2     ? 0xa9a34d
+                                : 0x899648);
+      col = col *
+            (.95f + .12f * randf() - .78f * (b.y - a.y) + .4f * (d.y - a.y));
+      m.tri(a, b, c, col);
+      m.tri(a, c, d, col * (.92f + randf() * .12f));
+      if (path > 1.3f && a.y > -.95f && randf() < .49f) {
+        V p = land(x + randf(), z + randf());
+        for (int j = -1; j <= 1; j++) {
+          V q = p + V{.09f * j, -.06f, 0};
+          m.tri(q, q + V{.085f, 0, .03f},
+                q + V{j * .12f, .18f + randf() * .25f, 0},
+                rgb(j ? 0xb7bd54 : 0xe9ce63));
+        }
+      }
+    }
+  for (int i = 0; i < 32; i++) {
+    float a = i * .19635f;
+    V p{56 * sinf(a), -5, 56 * cosf(a)};
+    float h = 12 + randf() * 20;
+    m.pillar(p, 15, 2, h * .75f, rgb(0x536079));
+    m.pillar(p + V{0, h * .75f, 0}, 3, 0, h * .25f, rgb(0xf4dac4));
+  }
+  for (auto t : g.trees) {
+    V p = land(t.p);
+    float h = t.h;
+    m.pillar(p + V{0, -.28f, 0}, .23f, .12f, h * .65f, rgb(0x654032));
+    bool gold = randf() < .14f;
+    for (int i = 0; i < 3; i++)
+      m.pillar(p + V{0, h * (.22f + .19f * i), 0}, h * (.25f - .04f * i), 0,
+               h * .41f, rgb(gold ? 0xe28a33 : 0x286050) * (.72f + .24f * i));
+  }
+  for (int i = 0; i < 340; i++) {
+    V p = land(randf() * 88 - 44, randf() * 88 - 44);
+    if (fabsf(p.x) < 3)
+      continue;
+    float r = .13f + randf() * .7f;
+    m.pillar(p + V{0, -.2f, 0}, r, r * .61f, r, rgb(0x756d68));
+  }
+  // Broken stone gate and suspended amber shard
+  for (float x : {-2.f, 2.f}) {
+    for (int j = -2; j < 5; j++)
+      m.beam({x, j * 1.14f, 12}, j == 0 || j == 4 ? 1.6f : 1.15f, 1.12f, 1.26f,
+             rgb(j % 2 ? 0x675960 : 0x79696a));
+    m.beam({x, 4.7f, 12}, 1.7f, .12f, 1.36f, rgb(0xfab34c));
+    m.pillar({x, 6.45f, 12}, .7f, 0, 1.6f, rgb(0x434056), 4);
+  }
+  m.beam({0, 5.7f, 12}, 6.6f, .78f, 1.54f, rgb(0x504757));
+  m.pillar({0, 3.8f, 12}, 0, .49f, .95f, rgb(0xff9f22), 4);
+  m.pillar({0, 4.75f, 12}, .49f, 0, .94f, rgb(0xffdf74), 4);
+  for (int i = 0; i < 10; i++) {
+    float a = i * .6283f;
+    m.pillar(land(.63f * cosf(a), 5 + .63f * sinf(a)), .22f, .16f, .2f,
+             rgb(0x574653));
+  }
+  for (int x = -48; x < 48; x += 3)
+    for (int z = -48; z < 48; z += 3) {
+      V a{float(x), -1.12f, float(z)}, u{3, 0, 0}, v{0, 0, 3};
+      m.quad(a, a + u, a + u + v, a + v,
+             rgb(0x4c9eac) * (.94f + .1f * randf()));
+    }
+  return m;
+}
+Mesh objects(const Game &g) {
+  Mesh m;
+  for (Point l : g.logs) {
+    if (dist(l, g.pos) > 20)
+      continue;
+    V p = land(l) + V{0, .13f, 0};
+    for (int j = -1; j <= 1; j++) {
+      V q = p + V{0, j == 0 ? .16f : 0, .17f * j};
+      m.beam(q, .88f, .16f, .16f, rgb(0x803d1e));
+      m.beam(q + V{.45f, 0, 0}, .025f, .16f, .16f, rgb(0xffcc79));
+    }
+    m.beam(p + V{0, -.02f, 0}, .11f, .36f, .56f, rgb(0xffbf43));
+    float y = .87f + .08f * sinf(3 * g.time);
+    m.tri(p + V{-.12f, y, 0}, p + V{.12f, y, 0}, p + V{0, y - .15f, 0},
+          rgb(0xffe596));
+  }
+  V p = land(g.fire) + V{0, .08f, 0};
+  m.beam(p, 1, .21f, .2f, rgb(0x492834));
+  m.beam(p, .2f, .21f, 1, rgb(0x492834));
+  if (g.fuel > 0)
+    for (int i = 0; i < 8; i++) {
+      float a = i * .785f + g.time;
+      m.pillar(p + V{.25f * cosf(a), .13f, .25f * sinf(a)}, .22f, 0,
+               .8f + .38f * sinf(13 * g.time + i),
+               rgb(i % 2 ? 0xff6818 : 0xffe862));
+    }
+  return m;
+}

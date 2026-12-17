@@ -1,0 +1,89 @@
+#pragma once
+#include "world.h"
+
+struct Weather {
+  std::mt19937 rng{9081};
+  float remaining = 13, elapsed = 0, rain = 0, cloud = 0, flash = 0,
+        boltYaw = 0;
+  float untilBolt = 0, untilThunder = -1;
+  bool raining = false, storm = false, first = true, thunder = false;
+  unsigned boltSeed = 0;
+  void tick(float dt, const Game &g) {
+    elapsed += dt;
+    remaining -= dt;
+    if (remaining <= 0) {
+      raining = !raining;
+      if (raining)
+        storm = first || rng() % 100 < 42;
+      first = false;
+      remaining = raining ? 32 + rng() % 17 : 45 + rng() % 55;
+      if (storm)
+        untilBolt = 9 + rng() % 5;
+    }
+    cloud = std::clamp(cloud + (raining ? dt : -dt) * .13f, 0.f, 1.f);
+    rain =
+        std::clamp((cloud - .25f) * 1.33333f, 0.f, 1.f) * (storm ? 1.f : .64f);
+    // Keep precipitation fading gradually when leaving a storm.
+    flash = std::max(0.f, flash - dt * 2.7f);
+    thunder = false;
+    if (untilThunder >= 0) {
+      untilThunder -= dt;
+      thunder = untilThunder < 0;
+    }
+    if (raining && storm && remaining > 3 && (untilBolt -= dt) <= 0) {
+      boltSeed = rng();
+      boltYaw = g.yaw + ((int)(rng() % 120) - 60) * .01f;
+      flash = 1;
+      untilThunder = .65f + .01f * (rng() % 165);
+      untilBolt = 9 + rng() % 7;
+    }
+  }
+  void lightning(Mesh &m, const Game &g) const {
+    if (flash <= 0 || cosf(boltYaw - g.yaw) < .45f)
+      return;
+    std::mt19937 noise(boltSeed);
+    V p{.96f * tanf(boltYaw - g.yaw), -1.70667f * tanf(g.pitch) + .08f, 0};
+    auto segment = [&](V a, V b, float width) {
+      V w{width, 0, 0};
+      m.quad(a + w, a + w * (-1), b + w * (-1), b + w,
+             rgb(0xe4f6ff) * (.48f + .73f * flash));
+    };
+    for (int i = 0; i < 20; i++) {
+      V q = p + V{(int(noise() % 101) - 50) * .00115f, .063f, 0};
+      segment(p, q, .0036f);
+      if (i == 6 || i == 11) {
+        V r = p;
+        for (int j = 0; j < 5; j++) {
+          V s = r + V{(i == 6 ? 1.f : -1.f) * (.012f + .001f * (noise() % 35)),
+                      -.045f, 0};
+          segment(r, s, .0014f);
+          r = s;
+        }
+      }
+      p = q;
+    }
+  }
+  void drops(Mesh &m, const Game &g) const {
+    int count = int(1850 * rain);
+    m.reserve(3 * count);
+    float eye = std::max(-1.12f, ground(g.pos.x, g.pos.z)) + 1.64f;
+    float c = cosf(g.yaw), s = sinf(g.yaw);
+    auto wrap = [](float d, float span) {
+      return d - span * floorf(d / span) - span * .5f;
+    };
+    for (int i = 0; i < count; i++) {
+      unsigned hash = unsigned(i) * 2654435761u;
+      float x =
+          wrap((hash & 65535) * .00024414f + elapsed * 1.35f - g.pos.x, 16);
+      float z = wrap((hash >> 16) * .00024414f - g.pos.z, 16);
+      float depth = x * s + z * c;
+      if (depth < .42f || fabsf(x * c - z * s) > depth * 1.3f + 2)
+        continue;
+      float y = wrap(
+          (hash % 9689) * .001f - elapsed * (8 + (hash % 5) * .51f) - eye, 10);
+      V p{x + g.pos.x, eye + y, z + g.pos.z};
+      V w = V{c, 0, -s} * (.0017f * depth + .001f);
+      m.tri(p + w, p + w * (-1), p + V{-.037f, .24f, 0}, rgb(0xd0eaff));
+    }
+  }
+};
