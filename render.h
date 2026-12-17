@@ -176,7 +176,10 @@ struct Renderer {
     if (!eglChooseConfig(display, attrs, &config, 1, &n) || !n)
       return false;
     eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &fmt);
-    ANativeWindow_setBuffersGeometry(window, 960, 540, fmt);
+    if (ANativeWindow_setBuffersGeometry(window, 1920, 1080, fmt) != 0) {
+      LOG("Failed to configure 1920x1080 window buffers");
+      return false;
+    }
     surface = eglCreateWindowSurface(display, config, window, nullptr);
     EGLint ctx[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
     context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx);

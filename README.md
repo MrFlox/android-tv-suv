@@ -17,7 +17,7 @@
 
 ## Устройство и диагностика
 
-MIBOX3 (once), Android 9 API 28, Mali-450 MP. Команда `cmd gpu vkjson` вернула пустой список devices. Реализован только рендерер GLES 2.0. Внутреннее разрешение 960×540 при выводе 1920×1080.
+MIBOX3 (once), Android 9 API 28, Mali-450 MP. Команда `cmd gpu vkjson` вернула пустой список devices. Реализован только рендерер GLES 2.0. Игра отрисовывает мир и интерфейс в 1920×1080 при выводе 1920×1080.
 
 ```powershell
 ./.tools/platform-tools/adb.exe -s 192.168.0.134:5555 logcat -s Mistvale
