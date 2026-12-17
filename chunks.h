@@ -13,10 +13,17 @@ struct StaticMesh {
   };
   GLuint buffer = 0;
   int count = 0;
-  void upload(const Mesh &m) {
+  void upload(const Mesh &m, bool blades = false) {
     std::vector<LitVertex> data;
     data.reserve(m.size());
     for (size_t i = 0; i < m.size(); i += 3) {
+      // In grass mode normal.x stores blade height only at the tip.
+      if (blades) {
+        data.push_back({m[i], {0, 1, 0}});
+        data.push_back({m[i + 1], {0, 1, 0}});
+        data.push_back({m[i + 2], {m[i + 2].p.y - m[i].p.y, 1, 0}});
+        continue;
+      }
       V u = m[i + 1].p + m[i].p * (-1), v = m[i + 2].p + m[i].p * (-1);
       V n{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
       float length = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
@@ -51,7 +58,14 @@ struct ChunkCache {
   static constexpr int radius = 4, side = 2 * radius + 1;
   struct Slot {
     Terrain::Cell cell{};
-    StaticMesh mesh;
+    StaticMesh mesh, grass;
+    bool nearGrass = false;
+    void load(int x, int z) {
+      Mesh blades;
+      mesh.upload(chunkMesh(x, z, &blades));
+      grass.upload(blades, true);
+      cell = {x, z};
+    }
   };
   std::array<Slot, side * side> slots{};
   unsigned uploads = 0;
@@ -70,6 +84,7 @@ struct ChunkCache {
               dz = (z + .5f) * Terrain::size - g.pos.z;
         float dd = dx * dx + dz * dz;
         Slot &s = slot(x, z);
+        s.nearGrass = false;
         if (!s.mesh.buffer || s.cell != Terrain::Cell{x, z}) {
           if (dd > 70 * 70) {
             if (dd < best) {
@@ -79,8 +94,7 @@ struct ChunkCache {
             continue;
           }
           // Synchronous only for initial load or a discontinuous respawn.
-          s.mesh.upload(chunkMesh(x, z));
-          s.cell = {x, z};
+          s.load(x, z);
           ++uploads;
         }
         if (dd > 69 * 69)
@@ -91,13 +105,18 @@ struct ChunkCache {
             (depth < -22 || lateral > 1.08f * depth + 32))
           continue;
         s.mesh.draw();
+        s.nearGrass = dd < 34 * 34;
         ++visible;
       }
     if (best < 1e9f) {
       auto &s = slot(next.first, next.second);
-      s.mesh.upload(chunkMesh(next.first, next.second));
-      s.cell = next;
+      s.load(next.first, next.second);
       ++uploads;
     }
+  }
+  void drawGrass() const {
+    for (auto &s : slots)
+      if (s.nearGrass)
+        s.grass.draw();
   }
 };

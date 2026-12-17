@@ -6,6 +6,8 @@ struct Weather {
   float remaining = 13, elapsed = 0, rain = 0, cloud = 0, flash = 0,
         boltYaw = 0;
   float untilBolt = 0, untilThunder = -1;
+  float snowCover = 0;
+  float rainSound() const { return rain * (1 - snowCover); }
   bool raining = false, storm = false, first = true, thunder = false;
   unsigned boltSeed = 0;
   int overrideMode = 0;
@@ -39,7 +41,11 @@ struct Weather {
       untilThunder -= dt;
       thunder = untilThunder < 0;
     }
-    if (raining && storm && remaining > 3 && (untilBolt -= dt) <= 0) {
+    auto biome = Terrain::climate(g.pos.x, g.pos.z);
+    snowCover = biome.snow;
+    rain *= 1 - biome.sand;
+    if (biome.sand < .5f && raining && storm && remaining > 3 &&
+        (untilBolt -= dt) <= 0) {
       boltSeed = rng();
       boltYaw = g.yaw + ((int)(rng() % 120) - 60) * .01f;
       flash = 1;
@@ -73,7 +79,8 @@ struct Weather {
     }
   }
   void drops(Mesh &m, const Game &g) const {
-    int count = int(1850 * rain);
+    bool snow = snowCover > .5f;
+    int count = int((snow ? 1050 : 1850) * rain);
     m.reserve(3 * count);
     float eye = g.eyeY();
     float c = cosf(g.yaw), s = sinf(g.yaw);
@@ -88,11 +95,19 @@ struct Weather {
       float depth = x * s + z * c;
       if (depth < .42f || fabsf(x * c - z * s) > depth * 1.3f + 2)
         continue;
-      float y = wrap(
-          (hash % 9689) * .001f - elapsed * (8 + (hash % 5) * .51f) - eye, 10);
+      float y =
+          wrap((hash % 9689) * .001f -
+                   elapsed * ((snow ? 1.1f : 8.f) + (hash % 5) * .31f) - eye,
+               10);
       V p{x + g.pos.x, eye + y, z + g.pos.z};
       if (p.y < 6.6f && Cottage::inside({p.x, p.z}, .4f))
         continue;
+      if (snow) {
+        V side = V{c, 0, -s} * (.012f + .002f * depth);
+        V up{0, .016f + .002f * depth, 0};
+        m.quad(p + side, p + up, p + side * (-1), p + up * (-1), rgb(0xe0f3ff));
+        continue;
+      }
       V w = V{c, 0, -s} * (.0017f * depth + .001f);
       m.tri(p + w, p + w * (-1), p + V{-.037f, .24f, 0}, rgb(0xd0eaff));
     }

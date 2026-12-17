@@ -360,7 +360,7 @@ void android_main(android_app *app) {
     if (inside)
       fire = 1 - ramp(1, 7, dist(a.g.pos, Cottage::hearth));
     a.sound.update(sky.night, a.wildlife.water, a.wildlife.frogs,
-                   a.weather.rain * (inside ? .32f : 1.f), fire, step,
+                   a.weather.rainSound() * (inside ? .32f : 1.f), fire, step,
                    a.weather.thunder);
     if (a.weather.flash == 1)
       LOG("Lightning, thunder in %.2fs", a.weather.untilThunder);

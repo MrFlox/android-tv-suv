@@ -44,6 +44,25 @@ inline float noise(float x, float z) {
   return (1 - v) * ((1 - u) * sample(i, j) + u * sample(i + 1, j)) +
          v * ((1 - u) * sample(i, j + 1) + u * sample(i + 1, j + 1));
 }
+// Continuous climate weights shared by terrain, vegetation and weather.
+struct Climate {
+  float snow, sand;
+};
+inline Climate climate(float x, float z) {
+  float r = std::max(fabsf(x), fabsf(z));
+  if (r < 16)
+    return {};
+  float remote = std::clamp((r - 76) / 54, 0.f, 1.f);
+  float local = std::clamp(x / 54, -1.f, 1.f);
+  float heat = local * (1 - remote) +
+               remote * 1.65f * noise(x / 82 + 11, z / 82 - 7) +
+               .15f * noise(x / 19, z / 19);
+  auto weight = [](float t) {
+    t = std::clamp((t - .46f) / .35f, 0.f, 1.f);
+    return t * t * (3 - 2 * t);
+  };
+  return {weight(-heat), weight(heat)};
+}
 } // namespace Terrain
 inline float ground(float x, float z) {
   float hills = 1.6f * sinf(.15f * x + .07f * z) + 1.2f * cosf(.19f * z) +
@@ -55,6 +74,11 @@ inline float ground(float x, float z) {
   float natural =
       hills * .65f + (1 - blend) * .045f * fabsf(x) + blend * wild -
       2.8f * expf(-.009f * ((x - 8) * (x - 8) + (z - 16) * (z - 16)));
+  auto biome = Terrain::climate(x, z);
+  float dunes = 2.2f +
+                1.45f * sinf(.19f * x + .065f * z + 1.3f * sinf(z * .12f)) +
+                .54f * cosf(.32f * z - .08f * x);
+  natural += biome.sand * (dunes - natural) + biome.snow * 1.35f;
   float d = hypotf(std::max(0.f, fabsf(x) - 4.5f),
                    std::max(0.f, fabsf(z + 12) - 4.f));
   float t = std::min(1.f, d / 8);
@@ -76,7 +100,8 @@ template <class Emit> void forest(int cx, int cz, Emit emit) {
   for (int i = 0; i < 16; i++) {
     Point p{float(cx * size + 4 * (i % 4)) + .65f + 2.7f * rnd(),
             float(cz * size + 4 * (i / 4)) + .65f + 2.7f * rnd()};
-    if (rnd() > density || dist(p, {0, 0}) < 9 || Cottage::inside(p, 2.4f) ||
+    if (rnd() > density * (1 - .78f * climate(p.x, p.z).sand) ||
+        dist(p, {0, 0}) < 9 || Cottage::inside(p, 2.4f) ||
         (fabsf(p.x) < 4 && p.z > 0 && p.z < 24) || ground(p.x, p.z) < -.95f)
       continue;
     emit(Tree{p, 3.8f + 5.7f * rnd()}, rnd() < .34f);

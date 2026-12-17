@@ -49,7 +49,7 @@ struct Mesh : std::vector<Vertex> {
 };
 V land(float x, float z) { return {x, ground(x, z), z}; }
 V land(Point p) { return land(p.x, p.z); }
-Mesh chunkMesh(int cx, int cz) {
+Mesh chunkMesh(int cx, int cz, Mesh *grass = nullptr) {
   constexpr int N = Terrain::size;
   int ox = cx * N, oz = cz * N;
   Mesh m;
@@ -58,6 +58,12 @@ Mesh chunkMesh(int cx, int cz) {
   auto randf = [&]() {
     return float(Terrain::hash(++state) >> 8) / 16777216.f;
   };
+  unsigned grassSeed = state ^ 0x7ad93b5fu;
+  auto scatter = [&]() {
+    return float(Terrain::hash(++grassSeed) >> 8) / 16777216.f;
+  };
+  if (grass)
+    grass->reserve(10000);
   V grid[N + 1][N + 1];
   for (int i = 0; i <= N; i++)
     for (int j = 0; j <= N; j++)
@@ -67,47 +73,91 @@ Mesh chunkMesh(int cx, int cz) {
       int x = ox + i, z = oz + j;
       V a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1],
         d = grid[i][j + 1];
+      auto biome = Terrain::climate(x + .5f, z + .5f);
+      auto tint = [&](V green, V ice, V sand) {
+        return green * (1 - biome.snow - biome.sand) + ice * biome.snow +
+               sand * biome.sand;
+      };
       if (std::min({a.y, b.y, c.y, d.y}) < -1.12f) {
         V p{float(x), -1.12f, float(z)}, u{1, 0, 0}, v{0, 0, 1};
         m.quad(p, p + u, p + u + v, p + v,
-               rgb(0x4c9eac) * (.955f + .08f * randf()));
+               tint(rgb(0x4c9eac), rgb(0x93c6dc), rgb(0x58b8af)) *
+                   (.955f + .08f * randf()));
       }
-      float path = z < 0 && z >= -10 ? fabsf(x + .5f)
-                                     : fabsf(x + .5f - 1.6f * sinf(z * .28f));
+      float path = abs(z) > 26         ? 100.f
+                   : z < 0 && z >= -10 ? fabsf(x + .5f)
+                                       : fabsf(x + .5f - 1.6f * sinf(z * .28f));
       V col = rgb(a.y < -.8f    ? 0xbeaa7e
                   : path < 1.4f ? 0xab855d
-                  : a.y > 2     ? 0xa9a34d
-                                : 0x899648);
+                  : a.y > 2     ? 0x85a54b
+                                : 0x65943e);
+      col = tint(col, rgb(0xbdd5ea), rgb(0xe4aa62));
       col = col *
             (.95f + .12f * randf() - .78f * (b.y - a.y) + .4f * (d.y - a.y));
       m.tri(a, b, c, col);
       m.tri(a, c, d, col * (.92f + randf() * .12f));
-      if (path > 1.3f && a.y > -.95f && randf() < .49f &&
-          !Cottage::inside({a.x, a.z}, 1.1f)) {
-        V p = land(x + randf(), z + randf());
-        for (int j = -1; j <= 1; j++) {
-          V q = p + V{.09f * j, -.06f, 0};
-          m.tri(q, q + V{.085f, 0, .03f},
-                q + V{j * .12f, .18f + randf() * .25f, 0},
-                rgb(j ? 0xb7bd54 : 0xe9ce63));
+      if (!grass || path < 1.4f || a.y < -.9f ||
+          Cottage::inside({a.x, a.z}, 1.2f) || dist({a.x, a.z}, {0, 5}) < 1.6f)
+        continue;
+      float cover = 1 - biome.snow - biome.sand;
+      for (int k = 0; k < 5; k++) {
+        if (scatter() > cover * .91f)
+          continue;
+        // Match the exact diagonal and plane of the two rendered triangles.
+        float u = scatter(), v = scatter();
+        V p = a * (1 - std::max(u, v)) + c * std::min(u, v) +
+              (u > v ? b : d) * fabsf(u - v);
+        float angle = scatter() * 6.283185f;
+        V axis{cosf(angle), 0, sinf(angle)};
+        float h = .25f + .36f * scatter();
+        V tip = rgb(scatter() < .12f ? 0xeed56e : 0xa7cd50) *
+                (.85f + .2f * scatter());
+        for (int blade = -1; blade <= 1; blade++) {
+          V root = p + axis * (blade * .09f) + V{0, -.055f, 0};
+          V edge = axis * .068f;
+          grass->push_back({root + edge, col * .65f});
+          grass->push_back({root + edge * (-1), col * .65f});
+          grass->push_back(
+              {root + axis * (blade * .16f) + V{0, h * (blade ? .78f : 1.f), 0},
+               tip});
         }
       }
     }
   Terrain::forest(cx, cz, [&](Tree t, bool) {
     V p = land(t.p);
+    auto biome = Terrain::climate(p.x, p.z);
     float h = t.h;
+    if (biome.sand > .55f) {
+      V green = rgb(0x519064);
+      h *= .39f;
+      m.pillar(p + V{0, -.18f, 0}, .26f, .19f, h, green, 7);
+      for (int side : {-1, 1}) {
+        V elbow = p + V{side * .51f, h * (side < 0 ? .29f : .49f), 0};
+        m.beam(elbow + V{-side * .22f, 0, 0}, .63f, .19f, .21f, green);
+        m.pillar(elbow, .14f, .11f, .27f * h, green);
+      }
+      m.pillar(p + V{0, h - .19f, 0}, .12f, 0, .17f, rgb(0xff5953));
+      return;
+    }
     m.pillar(p + V{0, -.28f, 0}, .23f, .12f, h * .65f, rgb(0x654032));
     bool gold = randf() < .14f;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3; i++) {
       m.pillar(p + V{0, h * (.22f + .19f * i), 0}, h * (.25f - .04f * i), 0,
-               h * .41f, rgb(gold ? 0xe28a33 : 0x286050) * (.72f + .24f * i));
+               h * .41f,
+               rgb(gold && biome.snow < .4f ? 0xe28a33 : 0x286050) *
+                   (.72f + .24f * i));
+      if (biome.snow > .4f)
+        m.pillar(p + V{0, h * (.31f + .19f * i), 0},
+                 h * (.25f - .04f * i) * .84f, 0, h * .36f, rgb(0xd6e8f4));
+    }
   });
   for (int i = 0; i < 8; i++) {
     V p = land(ox + N * randf(), oz + N * randf());
     if (fabsf(p.x) < 3 || Cottage::inside({p.x, p.z}, 1.5f))
       continue;
     float r = .13f + randf() * .7f;
-    m.pillar(p + V{0, -.2f, 0}, r, r * .61f, r, rgb(0x756d68));
+    m.pillar(p + V{0, -.2f, 0}, r, r * .61f, r,
+             rgb(Terrain::climate(p.x, p.z).sand > .5f ? 0xad5335 : 0x756d68));
   }
   return m;
 }

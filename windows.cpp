@@ -133,7 +133,7 @@ static int runGame(SDL_Window *window, bool test) {
         inside ? 1 - ramp(1, 7, dist(g.pos, Cottage::hearth))
                : std::min(1.f, g.fuel) * (1 - ramp(1, 9, dist(g.pos, g.fire)));
     sound.update(sky.night, wildlife.water, wildlife.frogs,
-                 weather.rain * (inside ? .32f : 1.f), fire, step,
+                 weather.rainSound() * (inside ? .32f : 1.f), fire, step,
                  weather.thunder);
     renderer.frame(g, fps, 0, wildlife, weather, sky);
     if (test) {

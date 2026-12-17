@@ -27,6 +27,9 @@ struct Sky {
     top = palette(0x533961, 0x428bc0, 0x070e2c);
     ambient = palette(0xb17066, 0xe2dfd5, 0x394977);
     direct = palette(0xff924a, 0xffe6bc, 0x85bbff) * (.42f * fabsf(elevation));
+    auto biome = Terrain::climate(g.pos.x, g.pos.z);
+    fog = blend(fog, rgb(0xb8deff), biome.snow * .72f * day);
+    fog = blend(fog, rgb(0xffbd79), biome.sand * .65f * day);
     cover = w.cloud;
     V pulse = rgb(0x9cb6e9) * w.flash;
     fog = blend(fog, blend(rgb(0x8698a6), rgb(0x303d58), night), cover) +

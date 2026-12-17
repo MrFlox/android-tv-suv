@@ -4,6 +4,26 @@
 #include <cstring>
 
 int main() {
+  assert(Terrain::climate(-60, 0).snow == 1);
+  assert(Terrain::climate(60, 0).sand == 1);
+  auto camp = Terrain::climate(0, 0);
+  assert(camp.sand == 0 && camp.snow == 0);
+  Mesh blades;
+  auto bare = chunkMesh(0, 0);
+  auto lush = chunkMesh(0, 0, &blades);
+  assert(bare.size() == lush.size() &&
+         !memcmp(bare.data(), lush.data(), bare.size() * sizeof(Vertex)));
+  assert(!blades.empty() && blades.size() % 3 == 0);
+  for (size_t i = 0; i < blades.size(); i += 3) {
+    assert(blades[i].p.y == blades[i + 1].p.y);
+    assert(blades[i + 2].p.y > blades[i].p.y);
+  }
+  for (int x : {-4, 3}) {
+    Mesh sparse;
+    chunkMesh(x, 0, &sparse);
+    assert(sparse.size() < blades.size() / 10);
+  }
+  puts("PASS climate, forest grass, sparse dunes and snow");
   Game travel;
   Wildlife wildlife;
   // Neighbouring terrain triangles must share every vertex on their seam.

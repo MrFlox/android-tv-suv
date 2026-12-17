@@ -20,16 +20,30 @@ uniform vec3 eye;
 uniform vec4 rot;
 uniform int mode;
 uniform float flame;
+uniform vec3 wind;
 uniform float fogDistance;
 varying vec3 color;
 void main(){
  if(mode!=1){
    vec3 d=p-eye;
+   vec3 n=normal;
+   vec3 pigment=c;
+   if(mode==3){
+     float h=normal.x;
+     float fade=smoothstep(14.,22.,length(d.xz));
+     float wave=sin(dot(p.xz,vec2(.81,.53))-wind.x);
+     float ripple=sin(dot(p.xz,vec2(-1.3,1.9))-wind.x*1.7);
+     float bend=h*wind.y*(.24+.32*wave+.12*ripple)*(1.-fade);
+     d.xz+=bend*vec2(1.,.48);
+     d.y-=fade*h+.14*abs(bend);
+     pigment+=vec3(.23,.18,.08)*h*max(wave,0.);
+     n=vec3(0.,1.,0.);
+   }
    float z=dot(d.xz,rot.xy);
    vec3 v=vec3(dot(d.xz,vec2(rot.y,-rot.x)),d.y*rot.w-z*rot.z,z*rot.w+d.y*rot.z);
    gl_Position=vec4(v.xy*vec2(.96,1.70667),v.z*1.002-.16,v.z);
    float fog=smoothstep(3.,fogDistance,length(d));
-   vec3 lit=c*(ambient+directLight*max(0.,dot(normal,lightDir)));
+   vec3 lit=pigment*(ambient+directLight*max(0.,dot(n,lightDir)));
    lit+=vec3(1.,.42,.09)*flame*max(0.,1.-length(p-vec3(0.,1.,5.))*.28);
    if(p.z < -8.6 && p.z > -15.1 && abs(p.x)<4.2 && p.y>2.65 && p.y<6.1){
      float hearth=max(0.,1.-length(p-vec3(0.,3.55,-14.1))*.18);
@@ -118,6 +132,50 @@ void hud(Mesh &m, const Game &g, int fps, int step, int menu) {
 #endif
     return;
   }
+  // A forward arc with edge pointers for objectives behind the camera.
+  auto relative = [&](float a) {
+    return atan2f(sinf(a - g.yaw), cosf(a - g.yaw));
+  };
+  constexpr float pi = 3.14159265f, arc = pi / 3;
+  constexpr int cream = 0xffe6b2, ink = 0x202637;
+  rect(332, 40, 296, 4, ink);
+  rect(334, 41, 292, 1, cream);
+  for (int i = 0; i < 32; i++) {
+    float a = relative(i * pi / 16);
+    if (fabsf(a) > arc)
+      continue;
+    int x = 480 + int(a * 138 / arc);
+    rect(x - 1, 39, 3, i % 4 ? 5 : 9, ink);
+    rect(x, 40, 1, i % 4 ? 3 : 7, cream);
+    if (i % 8 == 0) {
+      const char *cardinal[] = {"S", "W", "N", "E"};
+      text(x - 4, 21, cardinal[i / 8], ink);
+      text(x - 5, 20, cardinal[i / 8], cream);
+    }
+  }
+  rect(478, 36, 4, 12, 0xffcb68);
+  float bearing = relative(atan2f(g.fire.x - g.pos.x, g.fire.z - g.pos.z));
+  int marker = 480 + int(138 * std::clamp(bearing / arc, -1.f, 1.f));
+  auto point = [](float x, float y) { return V{x / 480 - 1, 1 - y / 270, 0}; };
+  auto icon = [&](float x, float y) { return point(marker + x, 55 + y); };
+  m.quad(icon(0, -14), icon(12, 0), icon(0, 14), icon(-12, 0), rgb(ink));
+  m.tri(icon(-6, 3), icon(-1, -10), icon(5, 3), rgb(0xff8336));
+  m.tri(icon(-6, 3), icon(-7, -4), icon(1, 3), rgb(0xffad39));
+  m.tri(icon(-1, 3), icon(7, -6), icon(5, 3), rgb(0xffad39));
+  m.tri(icon(-3, 4), icon(-2, -3), icon(4, 4), rgb(0xffed87));
+  rect(marker - 5, 61, 10, 2, cream);
+  if (fabsf(bearing) > arc) {
+    int side = bearing > 0 ? 1 : -1;
+    m.tri(icon(12 * side, -6), icon(20 * side, 0), icon(12 * side, 6),
+          rgb(ink));
+    m.tri(icon(13 * side, -4), icon(18 * side, 0), icon(13 * side, 4),
+          rgb(0xffbd54));
+  }
+  char meters[20];
+  snprintf(meters, sizeof meters, "%dM", int(roundf(dist(g.pos, g.fire))));
+  int left = marker - int(strlen(meters)) * 6;
+  text(left + 1, 73, meters, ink);
+  text(left, 71, meters, cream);
   char counter[16];
   snprintf(counter, sizeof counter, "%3d FPS", fps);
   rect(819, 32, 106, 30, 0x21222c);
@@ -176,8 +234,8 @@ struct Renderer {
   int requestedInterval = -1;
 #ifdef _WIN32
   bool init(SDL_Window *win, const Game &g) {
-    int w,h;
-    SDL_GL_GetDrawableSize(win,&w,&h);
+    int w, h;
+    SDL_GL_GetDrawableSize(win, &w, &h);
 #else
   bool init(ANativeWindow *window, const Game &g) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -312,6 +370,10 @@ struct Renderer {
     uniform("lightDir", lighting.light);
     glEnableVertexAttribArray(2);
     chunks.draw(g);
+    glUniform1i(mode, 3);
+    uniform("wind", {g.time * 2.35f, .86f + weather.rain * .64f, 0});
+    chunks.drawGrass();
+    glUniform1i(mode, 0);
     if (dist(g.pos, {0, 0}) < 73)
       home.draw();
     glDisableVertexAttribArray(2);
